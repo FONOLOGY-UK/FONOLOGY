@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SOCIALS, LEGAL_LINKS, mapLinkForShop } from '@/lib/site';
 import { useShopDetails } from '@/lib/data/hooks';
 import { addressLines, addressShort, groupedHours, telHref, mailtoHref } from '@/lib/data/types';
+import type { ShopLocation } from '@/lib/data/types';
 import {
   LEGAL_COMPANY_NUMBER,
   LEGAL_REGISTERED_IN,
@@ -80,14 +81,7 @@ export function Footer() {
         </div>
         <div className="footer__col">
           <h4>Hours</h4>
-          <p>
-            {hours.map((h) => (
-              <span key={h.days}>
-                {h.days} — {h.time}
-                <br />
-              </span>
-            ))}
-          </p>
+          <FooterHours shops={shops} fallback={hours} />
         </div>
         <div className="footer__col">
           <h4>Contact</h4>
@@ -132,6 +126,68 @@ export function Footer() {
         </button>
       </div>
     </footer>
+  );
+}
+
+/**
+ * The footer's Hours column.
+ *
+ * Until the second shop opened this was one block of hours — the hub's — under a single "Hours"
+ * heading, while the Visit column beside it already listed both shops. A customer reading it would
+ * take the hub's hours for Erskine's, which are not the same, and turn up to a shut door.
+ *
+ * So: each shop's own hours under its own name, unless every shop keeps the same week, in which
+ * case the names would be noise and one unlabelled block is clearer. A shop with no hours set says
+ * so rather than silently showing nothing — an empty gap under a shop name reads as "closed".
+ */
+function FooterHours({
+  shops,
+  fallback,
+}: {
+  shops: ShopLocation[];
+  fallback: { days: string; time: string }[];
+}) {
+  // No per-shop list (the API was unreachable, or a one-shop setup): the old single block.
+  if (shops.length === 0) return <HoursLines hours={fallback} />;
+
+  const weeks = shops.map((s) => JSON.stringify(groupedHours(s.openingHours)));
+  const allTheSame = weeks.every((w) => w === weeks[0]);
+  if (allTheSame) return <HoursLines hours={groupedHours(shops[0]!.openingHours)} />;
+
+  return (
+    <>
+      {shops.map((s) => (
+        <p key={s.name} className="footer__shop">
+          <strong className="footer__shop-name">{s.name}</strong>
+          <br />
+          {groupedHours(s.openingHours).length === 0 ? (
+            'Ring for opening hours'
+          ) : (
+            <>
+              {groupedHours(s.openingHours).map((h) => (
+                <span key={h.days}>
+                  {h.days} — {h.time}
+                  <br />
+                </span>
+              ))}
+            </>
+          )}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function HoursLines({ hours }: { hours: { days: string; time: string }[] }) {
+  return (
+    <p>
+      {hours.map((h) => (
+        <span key={h.days}>
+          {h.days} — {h.time}
+          <br />
+        </span>
+      ))}
+    </p>
   );
 }
 

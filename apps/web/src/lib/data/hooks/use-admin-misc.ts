@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { toast } from '@/lib/stores/toast.store';
 import { queryKeys } from './query-keys';
+import { revalidateShopDetails } from '@/app/actions/revalidate-shop-details';
 
 /* ---- Promotions ----------------------------------------------------------- */
 
@@ -509,6 +510,13 @@ export function useUpdateSettings() {
     mutationFn: (patch: ShopSettingsPatch) => dataAdapter.updateSettings(patch),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+      // The storefront reads the same facts (address, phone, hours) through shopDetails, which is
+      // held for an hour. Without this an owner who has just saved the hours still sees the old
+      // ones in the footer and on Find us, and reasonably concludes the save did not work.
+      queryClient.invalidateQueries({ queryKey: queryKeys.shopDetails });
+      // Same facts again, but the copy Next.js holds on the server for the public pages. Failing to
+      // clear it must not look like a failed save, so the error is swallowed.
+      void revalidateShopDetails().catch(() => {});
       toast('Settings saved');
     },
     onError: (error) => toast(error.message || 'Could not save settings — try again.'),

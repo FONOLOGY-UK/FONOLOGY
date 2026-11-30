@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Field } from '@/components/admin/field';
 import { PageHeader } from '@/components/admin/page-header';
 import { PinChangeCard } from '@/components/shared/pin-change-card';
+import { OpeningHoursCard } from './opening-hours-card';
 
 /**
  * Item 5 — turn the six text boxes into a settings patch.
@@ -252,6 +253,9 @@ export function SettingsView() {
               </Button>
             </div>
           </form>
+
+          {/* This shop's own trading hours — see the long note in opening-hours-card.tsx. */}
+          <OpeningHoursCard settings={settings} />
 
           {/* PIN */}
           <PinChangeCard />

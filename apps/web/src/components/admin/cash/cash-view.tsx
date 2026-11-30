@@ -633,7 +633,7 @@ function CashEntryDialog({
             htmlFor="cash-amount"
             error={errors.amountPounds?.message}
             hint={
-              kind === 'float-open' && settings
+              kind === 'float-open' && settings?.floatTarget != null
                 ? `Float target is ${formatGBP(settings.floatTarget)}`
                 : kind !== 'float-open' && pettyBalance !== null
                   ? `The petty cash tin holds ${formatGBP(pettyBalance)}`

@@ -66,7 +66,9 @@ export function SettingsView() {
     if (!settings) return;
     setReturnWindow(`${settings.returnWindowDays}`);
     setIdleMinutes(`${settings.idleLockMinutes}`);
-    setFloatPounds((settings.floatTarget / 100).toFixed(2));
+    // A shop with no float target yet opens with the box empty rather than £0.00 —
+    // the two mean different things and only one of them is true.
+    setFloatPounds(settings.floatTarget === null ? '' : (settings.floatTarget / 100).toFixed(2));
     const asPounds = (v: number | null) => (v === null ? '' : (v / 100).toFixed(2));
     setCardLimits({
       card1DailyLimit: asPounds(settings.card1DailyLimit),
@@ -83,7 +85,9 @@ export function SettingsView() {
     updateSettings.mutate({
       returnWindowDays: Math.max(0, Math.round(Number(returnWindow) || 0)),
       idleLockMinutes: Math.max(1, Math.round(Number(idleMinutes) || 1)),
-      floatTarget: pounds(Number(floatPounds) || 0),
+      // Blank leaves the float target alone (the PATCH field is optional) instead of
+      // setting it to £0, which would be a real value the morning prompt would offer.
+      ...(floatPounds.trim() === '' ? {} : { floatTarget: pounds(Number(floatPounds) || 0) }),
       // Item 5. Blank sends null, which CLEARS the limit — it is not the
       // same as omitting the field (leave it alone) or as 0 (this machine
       // takes nothing). All three are reachable and all three mean something
@@ -152,7 +156,11 @@ export function SettingsView() {
             <Field
               label="Opening float target (£)"
               htmlFor="set-float"
-              hint={`Pre-filled in the morning float prompt — currently ${formatGBP(settings.floatTarget)}`}
+              hint={
+                settings.floatTarget === null
+                  ? 'Pre-filled in the morning float prompt — not set for this shop yet'
+                  : `Pre-filled in the morning float prompt — currently ${formatGBP(settings.floatTarget)}`
+              }
             >
               <Input
                 id="set-float"

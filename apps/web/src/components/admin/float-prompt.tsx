@@ -74,7 +74,7 @@ export function FloatPrompt() {
     !floatRecorded &&
     Boolean(session) &&
     dismissedFor !== `${session?.id}:${today}`;
-  const suggested = settings ? settings.floatTarget : pounds(150);
+  const suggested = settings?.floatTarget ?? pounds(150);
   const amountPence = amount === '' ? suggested : pounds(Number(amount) || 0);
 
   const record = () => {

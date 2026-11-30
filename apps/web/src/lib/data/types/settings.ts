@@ -21,8 +21,16 @@ export const shopSettingsSchema = z.object({
   // never returned. The real lock is per staff member (`staff.pin_hash`,
   // set via POST /staff/pin) — see pin-lock.tsx.
   //
-  /** Suggested opening float, pence — pre-filled in the morning prompt. */
-  floatTarget: moneySchema,
+  /**
+   * Suggested opening float, pence — pre-filled in the morning prompt.
+   *
+   * NULLABLE on purpose. `shops.float_target` has no default, so a shop added after setup has
+   * never been given one and the API passes the null straight through. This used to be a plain
+   * number, which meant Zod rejected the whole settings payload and the Settings screen said
+   * "Settings didn't load" — for that shop only, and with no way in to set the float, because
+   * the float box lives on the screen that would not open. Null means "not set yet", not £0.
+   */
+  floatTarget: moneySchema.nullable().default(null),
 
   /**
    * Change request item 5 — spending limits on the two card machines.

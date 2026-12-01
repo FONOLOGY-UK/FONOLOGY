@@ -128,7 +128,10 @@ function ShopCard({ location }: { location: CardLocation }) {
   const mapHref = location.code ? mapLinkForShop(location.code) : null;
 
   return (
-    <section className="border-line-strong bg-card rounded-tile border p-6">
+    // Column layout so the Get directions buttons line up across the row: the cards are already
+    // the same height (grid stretch), but a shop that closes on Sunday has one more hours line
+    // than one that does not, which left the two buttons at different heights.
+    <section className="border-line-strong bg-card rounded-tile flex h-full flex-col border p-6">
       <h2 className="font-display text-ink text-xl font-extrabold uppercase tracking-tight">
         {location.name}
       </h2>
@@ -167,15 +170,17 @@ function ShopCard({ location }: { location: CardLocation }) {
       )}
 
       {mapHref ? (
-        <a
-          href={mapHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn--red btn--sm mt-6"
-          data-cursor
-        >
-          Get directions
-        </a>
+        <div className="mt-auto pt-6">
+          <a
+            href={mapHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn--red btn--sm"
+            data-cursor
+          >
+            Get directions
+          </a>
+        </div>
       ) : null}
     </section>
   );

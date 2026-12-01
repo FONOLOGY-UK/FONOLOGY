@@ -5,8 +5,6 @@ import { heatColor } from './theme';
 
 // busiest_times() numbers days Monday = 0 … Sunday = 6.
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** The days always shown: the shop trades Mon–Sat. */
-const TRADING_DAYS = 6;
 // Round 5 #8: was [9..17] — the shop's real hours run to 19:00 on weekdays
 // (shop_settings.openingHours), so the chart was silently dropping the last
 // two hours of trading every day. `busiest_times()` itself has never been
@@ -24,21 +22,23 @@ function hour12(h: number): string {
 
 /**
  * Busiest periods — weekday × hour footfall heatmap over trading hours
- * (Mon–Sat 9am–8pm). Sequential red ramp; each cell carries its exact count
+ * (all seven days, 9am–8pm). Sequential red ramp; each cell carries its exact count
  * in the tooltip so colour is never the only reading.
  *
- * The grid grows to fit the data: a sale on a Sunday, or before 9am / after
- * 8pm, adds that row or those columns rather than vanishing. A fixed grid used
- * to drop them silently while the headline still picked them as the peak —
- * which then read "Busiest period: at 7am", with no day, because there was no
- * Sunday label to name it by.
+ * The hours grow to fit the data: a sale before 9am or after 8pm widens the grid rather than
+ * vanishing from it. A fixed grid used to drop those silently while the headline still picked
+ * them as the peak — which then read "Busiest period: at 7am", naming an hour the chart did
+ * not show.
  */
 export function BusyHeatmap({ cells }: { cells: BusyCell[] }) {
   const lookup = new Map(cells.map((c) => [`${c.day}-${c.hour}`, c.count]));
   const max = Math.max(1, ...cells.map((c) => c.count));
 
   const withSales = cells.filter((c) => c.count > 0);
-  const days = DAY_NAMES.slice(0, withSales.some((c) => c.day === 6) ? 7 : TRADING_DAYS);
+  // All seven days, always. The Sunday row used to appear only once something had sold on a
+  // Sunday, on the assumption that every shop was shut — Erskine trades Sundays, so a quiet
+  // Sunday there looked like a day the shop does not open rather than a day that went quiet.
+  const days = DAY_NAMES;
   const first = Math.min(TRADING_HOURS.first, ...withSales.map((c) => c.hour));
   const last = Math.max(TRADING_HOURS.last, ...withSales.map((c) => c.hour));
   const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);

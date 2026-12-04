@@ -60,6 +60,14 @@ export const JOB_PIPELINE: JobStatus[] = ['new', 'in_progress', 'waiting_approva
 /** Finished — no longer active work, but not a stage a job flows into either. Archived, not boarded. */
 export const JOB_ARCHIVE_STATUSES: JobStatus[] = ['collected', 'sent_back', 'cancelled'];
 
+/**
+ * Change brief, 2026-12-04 item 2. Said when a job is completed with no quote
+ * on it. The client's own wording; the API refuses the move with the same
+ * sentence (apps/api/src/lib/jobQuoteFloor.ts), so the two cannot drift.
+ */
+export const NO_QUOTE_ON_DONE =
+  'No quote has been given for this job. Please give the customer a quote before completing the job.';
+
 /** The status that blocks work: the shop is waiting on the customer, not the bench. */
 export const JOB_BLOCKED_STATUS: JobStatus = 'waiting_approval';
 

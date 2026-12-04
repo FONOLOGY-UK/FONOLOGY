@@ -10,7 +10,12 @@ import { hideCosts } from '../lib/costs.js';
 import { page } from '../lib/pagination.js';
 import { getJobOutstanding } from '../lib/jobPayments.js';
 import { formatJobPaymentOverrun } from '../lib/friendlyDbErrors.js';
-import { belowFloorMessage, getJobQuoteFloor, getQuoteFloor } from '../lib/jobQuoteFloor.js';
+import {
+  belowFloorMessage,
+  getJobQuoteFloor,
+  getQuoteFloor,
+  NO_QUOTE_ON_DONE,
+} from '../lib/jobQuoteFloor.js';
 import {
   jobCreateBodySchema,
   jobStatusBodySchema,
@@ -459,6 +464,25 @@ jobsRouter.post('/:id/status', requireStaff, requirePermission('jobs.manage'), a
     // A cancelled mail-in job must say where the device is (the database refuses otherwise); the screens
     // always send it, so an API caller that leaves it out gets the safe default: still with the shop.
     patch.device_returned = body.deviceReturned ?? false;
+  }
+
+  // Change brief, 2026-12-04 item 2. A job cannot be completed with no quote on it.
+  //
+  // Done is where the counter starts asking for money, so a job that reaches it
+  // at zero has nothing to collect against — two real jobs went to Done at £0
+  // and the shop could not take payment for either. The figure checked is
+  // revised_quote ?? quoted_price, the same target getJobOutstanding uses for
+  // the handover check below, so "quoted" means the same thing in both places.
+  //
+  // Null counts as unquoted too: "blank = on diagnosis" is a fair state on the
+  // bench, but not once the repair is finished. A quote is set by moving the job
+  // to waiting_approval (the client's "Ask customer"), which is where the floor
+  // check already runs.
+  if (body.status === 'done') {
+    const quote = await getJobOutstanding(req.params.id!);
+    if (quote && (quote.target === null || quote.target <= 0)) {
+      return res.status(409).json({ error: NO_QUOTE_ON_DONE });
+    }
   }
 
   // Change request item 14: the device does not leave with money still owed.

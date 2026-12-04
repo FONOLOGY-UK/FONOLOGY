@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useChangeJobStatus, useJobOutstanding, useJobParts } from '@/lib/data/hooks';
 import type { Job, JobStatus, JobStatusChange } from '@/lib/data/types';
-import { formatGBP, jobStatusLabel, pounds } from '@/lib/data/types';
+import { formatGBP, jobStatusLabel, NO_QUOTE_ON_DONE, pounds } from '@/lib/data/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -78,7 +78,18 @@ export function JobMoveDialog({
   const completing = open && target === 'done';
   const partsQuery = useJobParts(completing ? (job?.id ?? null) : null);
   const partsUnknown = completing && partsQuery.isPending;
-  const noParts = completing && partsQuery.data?.length === 0;
+  /**
+   * Change brief, 2026-12-04 item 2. Unlike the parts warning, this one STOPS
+   * the move: a job completed at £0 is a repair the shop can never collect
+   * for, which is exactly how two jobs ended up Done and unpayable. The figure
+   * is the one the counter charges (revised ?? quoted), the same one the server
+   * refuses on, and a blank quote counts as no quote — fair on the bench, not
+   * on a finished repair.
+   */
+  const quoted = job ? (job.revisedQuote ?? job.quotedPrice ?? null) : null;
+  const unquoted = completing && (quoted === null || quoted <= 0);
+  // One refusal at a time: the parts nudge would only crowd the one that blocks.
+  const noParts = completing && !unquoted && partsQuery.data?.length === 0;
 
   // Fresh evidence for every move. Carrying the last cancellation's reason into
   // the next job's dialog is how the wrong reason gets recorded against a device.
@@ -98,6 +109,11 @@ export function JobMoveDialog({
   const submit = () => {
     setError(null);
 
+    // The same refusals the server makes, said here first.
+    if (unquoted) {
+      setError(NO_QUOTE_ON_DONE);
+      return;
+    }
     // Item 14 — the same refusal the server makes, said here first.
     if (unpaid) {
       setError(
@@ -292,7 +308,21 @@ export function JobMoveDialog({
             </label>
           ) : null}
 
-          {target === 'collected' || target === 'done' || target === 'new' ? (
+          {unquoted ? (
+            <div className="border-red bg-red/5 rounded-ui border p-3">
+              <p className="text-red flex items-start gap-1.5 text-sm font-semibold">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                {NO_QUOTE_ON_DONE}
+              </p>
+              <p className="text-ink-2 mt-1 text-sm">
+                Move {job.reference} to{' '}
+                <strong>{jobStatusLabel('waiting_approval').toLowerCase()}</strong> to put the price
+                on it, then back onto the bench. That quote is what the counter collects.
+              </p>
+            </div>
+          ) : null}
+
+          {!unquoted && (target === 'collected' || target === 'done' || target === 'new') ? (
             <p className="text-ink-2 text-sm">
               Move {job.reference} to {jobStatusLabel(target).toLowerCase()}?
             </p>
@@ -361,7 +391,9 @@ export function JobMoveDialog({
             </Button>
             <Button
               onClick={submit}
-              disabled={changeStatus.isPending || unpaid || balanceUnknown || partsUnknown}
+              disabled={
+                changeStatus.isPending || unquoted || unpaid || balanceUnknown || partsUnknown
+              }
             >
               {changeStatus.isPending ? 'Saving…' : noParts ? 'Complete without parts' : 'Confirm'}
             </Button>

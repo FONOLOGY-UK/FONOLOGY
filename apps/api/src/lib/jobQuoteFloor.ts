@@ -56,3 +56,11 @@ export async function getJobQuoteFloor(jobId: string): Promise<number | null> {
 export function belowFloorMessage(floor: number, revised: boolean): string {
   return `${revised ? 'That revised quote' : 'That quote'} is below the shop price for this repair (${formatPence(floor)}). You can quote more, never less.`;
 }
+
+/**
+ * Change brief, 2026-12-04 item 2. The refusal when a job is completed with no
+ * quote on it. The client's wording, kept here so the API and the move dialog
+ * say the same sentence.
+ */
+export const NO_QUOTE_ON_DONE =
+  'No quote has been given for this job. Please give the customer a quote before completing the job.';

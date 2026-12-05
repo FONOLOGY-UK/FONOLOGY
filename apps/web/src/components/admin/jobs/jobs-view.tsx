@@ -378,7 +378,16 @@ function Board({
 
   return (
     <>
-      <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+      {/*
+        One column per pipeline stage, not six. The grid was built when the
+        board had six stages; collected and sent_back came off it and the two
+        spare columns stayed, so on a wide screen a third of the board was
+        empty while the four real columns were squeezed to ~200px and job
+        references wrapped onto two lines. 1280 stays at three columns with
+        the fourth wrapping underneath — four would be narrower still, and the
+        shop PCs must never scroll sideways.
+      */}
+      <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {JOB_PIPELINE.map((status) => {
           const columnJobs = jobs?.filter((j) => j.status === status) ?? [];
           const blocked = status === JOB_BLOCKED_STATUS;

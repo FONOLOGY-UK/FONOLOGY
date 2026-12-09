@@ -24,6 +24,7 @@ import { DataTable } from '@/components/admin/data-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { StatusChip } from '@/components/admin/status-chip';
 import { cn } from '@/lib/utils';
+import { useTillShop } from '@/components/pos/use-till-shop';
 
 const SOURCES: ReturnSource[] = ['order', 'counter', 'no-receipt'];
 
@@ -43,6 +44,8 @@ const HISTORY_PAGE_SIZE = 20;
 export function ReturnsView() {
   const { data: settings } = useSettings();
   const { data: session } = useSession();
+  // A one-machine shop (Erskine) cannot refund to Card 2 (0130).
+  const { shop: tillShop } = useTillShop();
   // The history can be long: the server sends a page at a time and does the searching.
   const [historySearch, setHistorySearch] = useState('');
   const deferredHistorySearch = useDeferredValue(historySearch.trim());
@@ -512,11 +515,13 @@ export function ReturnsView() {
                 value={tender}
                 onChange={(e) => setTender(e.target.value as Tender)}
               >
-                {TENDERS.map((t) => (
-                  <option key={t} value={t}>
-                    {tenderLabel(t)}
-                  </option>
-                ))}
+                {TENDERS.filter((t) => t !== 'pos2' || tillShop?.hasCardMachine2 !== false).map(
+                  (t) => (
+                    <option key={t} value={t}>
+                      {tenderLabel(t)}
+                    </option>
+                  ),
+                )}
               </Select>
             </Field>
 

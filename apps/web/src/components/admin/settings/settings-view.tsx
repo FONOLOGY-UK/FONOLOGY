@@ -210,7 +210,10 @@ export function SettingsView() {
                 card is run, so nothing gets charged and then rejected. Repair payments count
                 towards the same figures; refunds don’t give headroom back.
               </p>
-              {(['card1', 'card2'] as const).map((card) => (
+              {(settings.hasCardMachine2
+                ? (['card1', 'card2'] as const)
+                : (['card1'] as const)
+              ).map((card) => (
                 <div key={card} className="mb-3 last:mb-0">
                   <p className="text-muted mb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]">
                     {card === 'card1' ? 'Card 1' : 'Card 2'}

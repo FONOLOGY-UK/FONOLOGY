@@ -68,6 +68,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { StatusChip } from '@/components/admin/status-chip';
 import { cn } from '@/lib/utils';
 import { Receipt } from './receipt';
+import { useTillShop } from './use-till-shop';
 
 /**
  * POS checkout (item 8) — built for speed at a physical counter.
@@ -115,6 +116,11 @@ const TENDER_BUTTONS: { tender: PosTender; label: string; icon: typeof Banknote 
 
 export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: number } = {}) {
   const router = useRouter();
+  // A shop with one card machine (Erskine) shows Card 1 only; the API refuses Card 2 there too (0130).
+  const { shop: tillShop } = useTillShop();
+  const tenderButtons = TENDER_BUTTONS.filter(
+    (b) => b.tender !== 'pos2' || tillShop?.hasCardMachine2 !== false,
+  );
   const products = useAdminProducts();
   const { data: promotions } = usePromotions();
   const completeSale = useCompleteSale();
@@ -1442,8 +1448,13 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
                   ) : null}
 
                   {remaining > 0 ? (
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {TENDER_BUTTONS.map(({ tender, label, icon: Icon }) => (
+                    <div
+                      className={cn(
+                        'grid gap-1.5',
+                        tenderButtons.length === 3 ? 'grid-cols-3' : 'grid-cols-4',
+                      )}
+                    >
+                      {tenderButtons.map(({ tender, label, icon: Icon }) => (
                         <button
                           key={tender}
                           onClick={() => addPayment(tender)}

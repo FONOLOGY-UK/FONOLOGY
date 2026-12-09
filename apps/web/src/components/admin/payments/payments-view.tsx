@@ -21,6 +21,7 @@ import {
   PrintReportTable,
 } from '@/components/admin/reports/print-report';
 import { cn } from '@/lib/utils';
+import { useTillShop } from '@/components/pos/use-till-shop';
 
 /**
  * Payments (item 7): the settled ledger, tagged by tender (Cash / POS 1 /
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
 const PAGE_SIZE = 25;
 
 export function PaymentsView() {
+  const { shop: tillShop } = useTillShop();
   const range = useAnalyticsRange();
   const analytics = useAnalytics(range.query);
 
@@ -220,15 +222,17 @@ export function PaymentsView() {
             <TenderChip active={tenderFilter === 'all'} onClick={() => setTenderFilter('all')}>
               All
             </TenderChip>
-            {TENDERS.filter((t) => t !== 'stripe').map((tender) => (
-              <TenderChip
-                key={tender}
-                active={tenderFilter === tender}
-                onClick={() => setTenderFilter(tender)}
-              >
-                {tenderLabel(tender)}
-              </TenderChip>
-            ))}
+            {TENDERS.filter((t) => t !== 'stripe')
+              .filter((t) => t !== 'pos2' || tillShop?.hasCardMachine2 !== false)
+              .map((tender) => (
+                <TenderChip
+                  key={tender}
+                  active={tenderFilter === tender}
+                  onClick={() => setTenderFilter(tender)}
+                >
+                  {tenderLabel(tender)}
+                </TenderChip>
+              ))}
             {transactions.data ? (
               <span className="text-muted tabular ml-2 text-xs">
                 In {formatGBP(transactions.data.totals.in)} · out{' '}

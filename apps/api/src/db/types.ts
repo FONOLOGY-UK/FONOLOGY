@@ -1105,6 +1105,7 @@ export interface Shops {
   email: string | null;
   float_target: number | null;
   id: Generated<string>;
+  has_card_machine_2: Generated<boolean>;
   is_active: Generated<boolean>;
   is_fulfilment_hub: Generated<boolean>;
   name: string;

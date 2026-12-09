@@ -10,6 +10,7 @@ import { DataTable } from '@/components/admin/data-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { RangePicker, useAnalyticsRange } from '@/components/admin/range-picker';
 import { cn } from '@/lib/utils';
+import { useTillShop } from '@/components/pos/use-till-shop';
 
 /**
  * Counter Sales (FEATURE-13) — in-person POS sales specifically, not the full
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
  * server checks the real `sale_payments` legs instead.
  */
 export function SalesView() {
+  const { shop: tillShop } = useTillShop();
   const range = useAnalyticsRange();
   const { data: staff } = useStaff();
 
@@ -143,15 +145,17 @@ export function SalesView() {
               <TenderChip active={tenderFilter === 'all'} onClick={() => setTenderFilter('all')}>
                 All methods
               </TenderChip>
-              {TENDERS.filter((t) => t !== 'stripe').map((tender) => (
-                <TenderChip
-                  key={tender}
-                  active={tenderFilter === tender}
-                  onClick={() => setTenderFilter(tender)}
-                >
-                  {tenderLabel(tender)}
-                </TenderChip>
-              ))}
+              {TENDERS.filter((t) => t !== 'stripe')
+                .filter((t) => t !== 'pos2' || tillShop?.hasCardMachine2 !== false)
+                .map((tender) => (
+                  <TenderChip
+                    key={tender}
+                    active={tenderFilter === tender}
+                    onClick={() => setTenderFilter(tender)}
+                  >
+                    {tenderLabel(tender)}
+                  </TenderChip>
+                ))}
             </div>
             <label className="flex items-center gap-1.5 text-xs font-semibold">
               <span className="text-muted">Staff</span>

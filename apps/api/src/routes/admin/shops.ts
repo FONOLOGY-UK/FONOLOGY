@@ -38,6 +38,7 @@ function toApiShop(row: {
   sort_order: number;
   is_fulfilment_hub: boolean;
   is_active: boolean;
+  has_card_machine_2: boolean;
   address: string | null;
   phone: string | null;
   email: string | null;
@@ -49,6 +50,7 @@ function toApiShop(row: {
     sortOrder: row.sort_order,
     isHub: row.is_fulfilment_hub,
     isActive: row.is_active,
+    hasCardMachine2: row.has_card_machine_2,
     address: row.address,
     phone: row.phone,
     email: row.email,
@@ -62,6 +64,7 @@ const COLUMNS = [
   'sort_order',
   'is_fulfilment_hub',
   'is_active',
+  'has_card_machine_2',
   'address',
   'phone',
   'email',

@@ -49,6 +49,8 @@ export const shopSettingsSchema = z.object({
   card2DailyLimit: moneySchema.nullable().default(null),
   card2WeeklyLimit: moneySchema.nullable().default(null),
   card2MonthlyLimit: moneySchema.nullable().default(null),
+  /** Read-only. False for a shop with one card machine (0130): the Card 2 limits are hidden. */
+  hasCardMachine2: z.boolean().default(true),
 
   /** Every field below is a real shop_settings column the owner can tune. */
   shopName: z.string().optional(),

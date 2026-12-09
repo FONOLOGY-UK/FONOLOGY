@@ -95,6 +95,42 @@ router.get('/master', requireStaff, requirePermission('inventory.manage'), async
   );
 });
 
+/**
+ * Copy the master product into the shop, then start its cost (and each variation's cost) at what
+ * the FIRST shop to stock it paid, so the edit pop-up opens with a real figure instead of 0.
+ * It is only a starting point the staff member can change; the database function leaves cost at
+ * zero on purpose, so this sets it afterwards inside the same transaction. Stock stays 0.
+ */
+async function copyMasterWithCost(
+  trx: Parameters<Parameters<typeof withActor>[1]>[0],
+  masterId: string,
+  shopId: string,
+  staffId: string,
+): Promise<string> {
+  const productId = await rpc<string>(
+    'copy_master_to_shop',
+    { p_master_id: masterId, p_shop_id: shopId, p_staff_id: staffId },
+    { executor: trx },
+  );
+  await sql`
+    update products n set cost_price = src.cost_price
+      from (select cost_price from products
+             where master_product_id = ${masterId}::uuid and id <> ${productId}::uuid
+             order by created_at limit 1) src
+     where n.id = ${productId}::uuid
+  `.execute(trx);
+  await sql`
+    update product_variants nv set cost_price = sv.cost_price
+      from product_variants sv
+     where nv.product_id = ${productId}::uuid and nv.removed_at is null
+       and sv.removed_at is null and sv.options = nv.options
+       and sv.product_id = (select id from products
+                             where master_product_id = ${masterId}::uuid and id <> ${productId}::uuid
+                             order by created_at limit 1)
+  `.execute(trx);
+  return productId;
+}
+
 /** "Add Product from Master List": copy a master product into the caller's shop. */
 router.post(
   '/master/:id/copy',
@@ -108,13 +144,7 @@ router.post(
 
     // withActor: the new product's 'created' rows in the change log (0104) carry who copied it.
     const { data: productId, error } = await attempt(() =>
-      withActor(req.user!.id, (trx) =>
-        rpc<string>(
-          'copy_master_to_shop',
-          { p_master_id: masterId, p_shop_id: shopId, p_staff_id: req.user!.id },
-          { executor: trx },
-        ),
-      ),
+      withActor(req.user!.id, (trx) => copyMasterWithCost(trx, masterId, shopId, req.user!.id)),
     );
     if (error) {
       const taken = /already has a copy/.test(error.message);
@@ -126,6 +156,64 @@ router.post(
       .where('id', '=', productId)
       .executeTakeFirstOrThrow();
     return res.status(201).json(await toAdminProduct(row));
+  },
+);
+
+const copyManyBody = z.object({ masterIds: z.array(z.string().uuid()).min(2).max(100) });
+
+/**
+ * Add several master products at once (client changes, Dec 2026). Each is copied exactly as a
+ * single add is, then flagged needs_review so it sits in Inventory > Unreviewed (live for sale)
+ * until staff tick it. One product failing (e.g. this shop already has it) does not stop the
+ * rest: the answer lists what was added and what was not.
+ */
+router.post(
+  '/master/copy-many',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const parsed = copyManyBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
+    const shopId = await writeShop(req, res);
+    if (!shopId) return;
+
+    const added: string[] = [];
+    const failed: { masterId: string; error: string }[] = [];
+    for (const masterId of [...new Set(parsed.data.masterIds)]) {
+      const { data: productId, error } = await attempt(() =>
+        withActor(req.user!.id, async (trx) => {
+          const id = await copyMasterWithCost(trx, masterId, shopId, req.user!.id);
+          await sql`update products set needs_review = true where id = ${id}::uuid`.execute(trx);
+          return id;
+        }),
+      );
+      if (error) failed.push({ masterId, error: error.message });
+      else added.push(productId);
+    }
+    return res.status(added.length > 0 ? 201 : 409).json({ added: added.length, failed });
+  },
+);
+
+/** The tick on an Unreviewed product: it joins the normal inventory list. */
+router.patch(
+  '/products/:id/reviewed',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const product = await productForRequest(req, req.params.id, true);
+    if (!product) return res.status(404).json({ error: 'Product not found.' });
+    const { error } = await attempt(() =>
+      withActor(req.user!.id, (trx) =>
+        sql`update products set needs_review = false where id = ${product.id}::uuid`.execute(trx),
+      ),
+    );
+    if (error) return res.status(500).json({ error: 'Could not mark that product reviewed.' });
+    const fresh = await db
+      .selectFrom('products')
+      .selectAll()
+      .where('id', '=', product.id)
+      .executeTakeFirstOrThrow();
+    return res.json(await toAdminProduct(fresh));
   },
 );
 

@@ -1418,6 +1418,27 @@ export const httpAdapter: DataAdapter = {
     return adminProductSchema.parse(await res.json());
   },
 
+  async copyManyMasterProducts(masterIds: Id[]) {
+    const res = await apiFetch('/admin/master/copy-many', {
+      method: 'POST',
+      body: JSON.stringify({ masterIds }),
+    });
+    return z
+      .object({
+        added: z.number().int(),
+        failed: z.array(z.object({ masterId: z.string(), error: z.string() })),
+      })
+      .parse(await res.json());
+  },
+
+  async markProductReviewed(productId: Id) {
+    const res = await apiFetch(`/admin/products/${encodeURIComponent(productId)}/reviewed`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    });
+    return adminProductSchema.parse(await res.json());
+  },
+
   async getShopComparison(query: AnalyticsQuery) {
     const res = await apiFetch(
       `/reports/analytics/compare${toQuery({ from: query.from, to: query.to })}`,

@@ -740,6 +740,10 @@ export interface Products {
   low_stock_alert: Generated<boolean>;
   low_stock_threshold: Generated<number>;
   master_product_id: string | null;
+  /**
+   * True = bulk-added from the master list and not yet checked by staff (0129). Display marker only.
+   */
+  needs_review: Generated<boolean>;
   name: string;
   price: number;
   shop_id: Generated<string>;

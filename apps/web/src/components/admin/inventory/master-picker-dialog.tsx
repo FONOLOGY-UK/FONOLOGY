@@ -2,13 +2,18 @@
 
 import { useDeferredValue, useState } from 'react';
 import { Check, Search } from 'lucide-react';
-import { useCopyMasterProduct, useMasterProducts } from '@/lib/data/hooks';
+import {
+  useCopyManyMasterProducts,
+  useCopyMasterProduct,
+  useMasterProducts,
+} from '@/lib/data/hooks';
 import type { AdminProduct } from '@/lib/data/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -39,15 +44,46 @@ export function MasterPickerDialog({
   const deferred = useDeferredValue(search.trim());
   const { data, isPending, isError } = useMasterProducts({ search: deferred }, open);
   const copy = useCopyMasterProduct();
+  const copyMany = useCopyManyMasterProducts();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const busy = copy.isPending || copyMany.isPending;
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  /** One tick opens the edit pop-up as a single add does; two or more are added straight away. */
+  const addPicked = () => {
+    const ids = [...picked];
+    if (ids.length === 1) {
+      copy.mutate(ids[0]!, {
+        onSuccess: (product) => {
+          onOpenChange(false);
+          onAdded(product);
+        },
+      });
+    } else if (ids.length > 1) {
+      copyMany.mutate(ids, {
+        onSuccess: () => {
+          setPicked(new Set());
+          onOpenChange(false);
+        },
+      });
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="w-[min(960px,94vw)] sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Add from the master list</DialogTitle>
           <DialogDescription>
             Products other shops already stock. Adding one puts it in your inventory with no stock —
-            you set your own price and receive your own.
+            you set your own price and receive your own. Cost starts at what the first shop paid.
           </DialogDescription>
         </DialogHeader>
 
@@ -82,13 +118,24 @@ export function MasterPickerDialog({
                 : 'The master list is empty.'}
             </p>
           ) : (
-            <ul className="grid gap-2">
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
               {data.map((item) => (
                 <li
                   key={item.id}
                   className="border-line flex items-center justify-between gap-3 rounded-md border p-2.5"
                 >
-                  <div className="min-w-0">
+                  {item.inMyShop ? (
+                    <span className="size-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 cursor-pointer"
+                      checked={picked.has(item.id)}
+                      onChange={() => toggle(item.id)}
+                      aria-label={`Select ${item.name}`}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
                     <p className="text-ink truncate text-sm font-semibold">{item.name}</p>
                     <p className="text-muted truncate text-xs">
                       {[item.sub, item.barcode].filter(Boolean).join(' · ')}
@@ -103,7 +150,7 @@ export function MasterPickerDialog({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={copy.isPending}
+                      disabled={busy}
                       onClick={() =>
                         copy.mutate(item.id, {
                           onSuccess: (product) => {
@@ -121,6 +168,19 @@ export function MasterPickerDialog({
             </ul>
           )}
         </div>
+
+        <DialogFooter className="items-center sm:justify-between">
+          <p className="text-muted text-xs">
+            {picked.size === 0
+              ? 'Tick products to add several at once. They go live and wait in Unreviewed.'
+              : picked.size === 1
+                ? '1 selected — opens the product so you can set price and stock.'
+                : `${picked.size} selected — added straight away, live for sale, under Unreviewed.`}
+          </p>
+          <Button disabled={picked.size === 0 || busy} onClick={addPicked}>
+            {picked.size > 1 ? `Add ${picked.size} products` : 'Add selected'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

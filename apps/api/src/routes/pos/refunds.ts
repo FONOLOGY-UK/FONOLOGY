@@ -198,6 +198,22 @@ router.post('/refunds', requireStaff, requirePermission('returns.manage'), async
     });
   }
 
+  // A shop with one card machine cannot send money back through a second one (0130). Not overridable:
+  // the machine does not exist, so there is nothing for an override to approve.
+  if (body.tender === 'pos2') {
+    const refundShopId = readShop(req);
+    if (refundShopId) {
+      const refundShop = await db
+        .selectFrom('shops')
+        .select('has_card_machine_2')
+        .where('id', '=', refundShopId)
+        .executeTakeFirst();
+      if (refundShop && !refundShop.has_card_machine_2) {
+        return res.status(409).json({ error: 'This shop has one card machine. Refund to Card 1.' });
+      }
+    }
+  }
+
   const tenderNames: Record<string, string> = {
     cash: 'cash',
     pos1: 'card machine 1',

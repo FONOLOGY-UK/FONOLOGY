@@ -15,6 +15,8 @@ export const shopSummarySchema = z.object({
   /** The shop that fulfils online orders, repairs and trade-ins. */
   isHub: z.boolean(),
   isActive: z.boolean(),
+  /** False for a shop with one card machine: Card 2 is hidden at the till and refused by the API. */
+  hasCardMachine2: z.boolean(),
 });
 export type ShopSummary = z.infer<typeof shopSummarySchema>;
 

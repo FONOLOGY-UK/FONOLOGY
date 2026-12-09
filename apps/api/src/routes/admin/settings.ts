@@ -37,6 +37,8 @@ function toApiSettings(row: Record<string, unknown>) {
     card2DailyLimit: row.card2_daily_limit ?? null,
     card2WeeklyLimit: row.card2_weekly_limit ?? null,
     card2MonthlyLimit: row.card2_monthly_limit ?? null,
+    // Read-only: whether this shop has a second card machine (0130). Card 2 limits are hidden when not.
+    hasCardMachine2: row.has_card_machine_2 ?? true,
     customerEmailTemplates: row.customer_email_templates,
     // adminPin is deliberately absent — no column; the real dashboard lock
     // is per-staff (staff.pin_hash).
@@ -68,6 +70,7 @@ async function settingsFor(shopId: string) {
     card2_daily_limit: shop.card2_daily_limit,
     card2_weekly_limit: shop.card2_weekly_limit,
     card2_monthly_limit: shop.card2_monthly_limit,
+    has_card_machine_2: shop.has_card_machine_2,
   });
 }
 

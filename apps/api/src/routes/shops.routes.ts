@@ -16,7 +16,15 @@ export const shopsRouter = createRouter();
 shopsRouter.get('/', requireStaff, async (req, res) => {
   const rows = await db
     .selectFrom('shops')
-    .select(['id', 'code', 'name', 'sort_order', 'is_fulfilment_hub', 'is_active'])
+    .select([
+      'id',
+      'code',
+      'name',
+      'sort_order',
+      'is_fulfilment_hub',
+      'is_active',
+      'has_card_machine_2',
+    ])
     .where('is_active', '=', true)
     .$if(!seesAllShops(req), (qb) => qb.where('id', '=', req.user!.shopId ?? ''))
     .orderBy('sort_order')
@@ -30,6 +38,7 @@ shopsRouter.get('/', requireStaff, async (req, res) => {
       sortOrder: s.sort_order,
       isHub: s.is_fulfilment_hub,
       isActive: s.is_active,
+      hasCardMachine2: s.has_card_machine_2,
     })),
   );
 });

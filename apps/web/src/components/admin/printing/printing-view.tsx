@@ -385,7 +385,9 @@ export function PrintingView() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* ---- Devices -------------------------------------------------- */}
-        <section className="border-line bg-card rounded-lg border">
+        {/* min-w-0 on both cards: a grid item will not shrink below its content, and the long
+            product names in the test-print picker pushed this column past the screen edge. */}
+        <section className="border-line bg-card min-w-0 rounded-lg border">
           <header className="border-line border-b px-4 py-3">
             <h2 className="text-sm font-semibold">The two printers</h2>
             {primary ? (
@@ -432,14 +434,16 @@ export function PrintingView() {
         </section>
 
         {/* ---- Test prints ---------------------------------------------- */}
-        <section className="border-line bg-card rounded-lg border">
+        <section className="border-line bg-card min-w-0 rounded-lg border">
           <header className="border-line border-b px-4 py-3">
             <h2 className="text-sm font-semibold">Test prints</h2>
             <p className="text-muted mt-0.5 text-xs">
               Run these once when the printers are first set up, and photograph what comes out.
             </p>
           </header>
-          <div className="grid gap-3 p-4">
+          {/* grid-cols-1 = minmax(0,1fr): a bare `grid` sizes its column to the widest content, here the
+              product picker's longest name, and the cards spilled out to the right of the screen. */}
+          <div className="grid grid-cols-1 gap-3 p-4">
             {TESTS.map((test) => (
               <div key={test.variant} className="border-line rounded-md border p-3">
                 <p className="text-[13px] font-semibold">{test.title}</p>

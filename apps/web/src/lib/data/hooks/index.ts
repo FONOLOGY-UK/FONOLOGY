@@ -196,6 +196,8 @@ export {
   useSaveShop,
   useMasterProducts,
   useCopyMasterProduct,
+  useCopyManyMasterProducts,
+  useMarkProductReviewed,
   useShopComparison,
 } from './use-shops';
 export {

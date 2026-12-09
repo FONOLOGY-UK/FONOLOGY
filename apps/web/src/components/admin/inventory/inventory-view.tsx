@@ -21,6 +21,7 @@ import {
   useEnqueuePrintJob,
   useInventorySummary,
   useRestoreProduct,
+  useMarkProductReviewed,
   useLookupBarcode,
 } from '@/lib/data/hooks';
 import { useBarcodeScan } from '@/lib/scanner/use-barcode-scan';
@@ -57,7 +58,9 @@ const ProductDialog = dynamic(() => import('./product-dialog').then((m) => m.Pro
  * cost/margin columns — permission `costs.view` in permissions.config.ts.
  */
 
-type StockFilter = 'all' | 'low' | 'out' | 'retired';
+const isUnreviewed = (p: AdminProduct) => p.needsReview === true && p.isActive !== false;
+
+type StockFilter = 'all' | 'low' | 'out' | 'retired' | 'unreviewed';
 
 /**
  * `initialFilter` is passed in by the page rather than read here with
@@ -89,6 +92,7 @@ export function InventoryView({
   const adjustStock = useAdjustStock();
   const deleteProduct = useDeleteProduct();
   const restoreProduct = useRestoreProduct();
+  const markReviewed = useMarkProductReviewed();
   const enqueuePrint = useEnqueuePrintJob();
 
   const [filter, setFilter] = useState<StockFilter>(initialFilter);
@@ -170,17 +174,24 @@ export function InventoryView({
    */
   const isRetired = (p: AdminProduct) => p.isActive === false;
 
-  const live = useMemo(() => products?.filter((p) => !isRetired(p)), [products]);
+  // Bulk-added from the master list and not yet ticked off (0129): live for sale, but kept out of
+  // the working views until staff have checked them, so they cannot be missed.
+  const live = useMemo(
+    () => products?.filter((p) => !isRetired(p) && !isUnreviewed(p)),
+    [products],
+  );
 
   const lowCount = live?.filter((p) => productIsLowStock(p)).length ?? 0;
   const outCount = live?.filter((p) => p.stockQty === 0).length ?? 0;
   const retiredCount = products?.filter(isRetired).length ?? 0;
+  const unreviewedCount = products?.filter(isUnreviewed).length ?? 0;
 
   const filtered = useMemo(() => {
     if (!products || !live) return undefined;
     if (filter === 'low') return live.filter((p) => productIsLowStock(p));
     if (filter === 'out') return live.filter((p) => p.stockQty === 0);
     if (filter === 'retired') return products.filter(isRetired);
+    if (filter === 'unreviewed') return products.filter(isUnreviewed);
     return live;
   }, [products, live, filter]);
 
@@ -406,14 +417,29 @@ export function InventoryView({
             });
           }
           return (
-            <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="flex items-center justify-end gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {p.needsReview ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={markReviewed.isPending}
+                  onClick={() => markReviewed.mutate(p.id)}
+                  aria-label={`Mark ${p.name} as reviewed`}
+                  title="Mark as reviewed — moves it into Inventory"
+                >
+                  <Check className="size-4" aria-hidden="true" />
+                </Button>
+              ) : null}
               <RowActionsMenu actions={actions} srLabel={`Actions for ${p.name}`} />
             </div>
           );
         },
       },
     ],
-    [adjustStock, enqueuePrint, hideCosts, restoreProduct],
+    [adjustStock, enqueuePrint, hideCosts, markReviewed, restoreProduct],
   );
 
   return (
@@ -525,7 +551,9 @@ export function InventoryView({
                 ? 'Nothing is running low. Nice.'
                 : filter === 'out'
                   ? 'Nothing is out of stock.'
-                  : 'Nothing has been retired.',
+                  : filter === 'unreviewed'
+                    ? 'Nothing is waiting for review.'
+                    : 'Nothing has been retired.',
         }}
         toolbar={
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stock filter">
@@ -546,6 +574,16 @@ export function InventoryView({
             >
               Out {outCount > 0 ? `· ${outCount}` : ''}
             </FilterChip>
+            {/* Master-list products added several at a time wait here until ticked off (0129). */}
+            {unreviewedCount > 0 || filter === 'unreviewed' ? (
+              <FilterChip
+                active={filter === 'unreviewed'}
+                onClick={() => setFilter('unreviewed')}
+                warn={unreviewedCount > 0}
+              >
+                Unreviewed {unreviewedCount > 0 ? `· ${unreviewedCount}` : ''}
+              </FilterChip>
+            ) : null}
             {/* Only worth showing once something has actually been retired. */}
             {retiredCount > 0 ? (
               <FilterChip active={filter === 'retired'} onClick={() => setFilter('retired')}>

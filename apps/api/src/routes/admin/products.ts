@@ -243,6 +243,8 @@ function shapeAdminProduct(row: Record<string, unknown>, lookups: ProductLookups
     lowStockThreshold: row.low_stock_threshold,
     isActive: row.is_active,
     inStoreOnly: row.in_store_only,
+    /** Bulk-added from the master list and not yet ticked off (0129, Inventory > Unreviewed). */
+    needsReview: row.needs_review === true,
     // 0107. When true this is a placeholder: price follows the default variation, stockQty is
     // the variations' total, and costPrice/barcode are unused — see /admin/products/:id/variations.
     hasVariants: row.has_variants ?? false,

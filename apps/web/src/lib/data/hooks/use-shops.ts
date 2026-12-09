@@ -60,6 +60,36 @@ export function useCopyMasterProduct() {
   });
 }
 
+/** Add several master products at once: no pop-up, live for sale, listed under Unreviewed. */
+export function useCopyManyMasterProducts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (masterIds: Id[]) => dataAdapter.copyManyMasterProducts(masterIds),
+    onSuccess: ({ added, failed }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+      queryClient.invalidateQueries({ queryKey: ['master-products'] });
+      toast(
+        failed.length > 0
+          ? `${added} added to Unreviewed, ${failed.length} could not be added: ${failed[0]!.error}`
+          : `${added} products added to Unreviewed — check each one and tick it off`,
+      );
+    },
+    onError: (error) => toast(error.message || 'Could not add those products — try again.'),
+  });
+}
+
+/** The tick on an Unreviewed product. */
+export function useMarkProductReviewed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: Id) => dataAdapter.markProductReviewed(productId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+    },
+    onError: (error) => toast(error.message || 'Could not mark that product reviewed.'),
+  });
+}
+
 /** The side-by-side shop report for a range. `enabled` keeps employees (who can't) from asking. */
 export function useShopComparison(query: AnalyticsQuery, enabled: boolean) {
   return useQuery({

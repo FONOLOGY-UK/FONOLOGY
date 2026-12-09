@@ -361,6 +361,12 @@ export interface DataAdapter {
   listMasterProducts(query: { search?: string; barcode?: string }): Promise<MasterProduct[]>;
   /** Copy a master product into the caller's shop (no stock, no cost). */
   copyMasterProduct(masterId: Id): Promise<AdminProduct>;
+  /** Several master products at once; each lands live in Inventory > Unreviewed (0129). */
+  copyManyMasterProducts(
+    masterIds: Id[],
+  ): Promise<{ added: number; failed: { masterId: string; error: string }[] }>;
+  /** The tick on an Unreviewed product: it joins the normal inventory list. */
+  markProductReviewed(productId: Id): Promise<AdminProduct>;
   /** Owner only: every shop with its details, including closed ones. */
   listAdminShops(): Promise<AdminShop[]>;
   saveShop(input: AdminShopInput & { id?: Id }): Promise<AdminShop>;

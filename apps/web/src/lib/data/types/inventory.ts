@@ -77,6 +77,8 @@ export const adminProductSchema = productSchema.merge(stockMetaSchema).extend({
    * Optional for the same reason `isActive` is. Undefined reads the same as false: visible everywhere.
    */
   inStoreOnly: z.boolean().optional(),
+  /** Bulk-added from the master list, not yet ticked off (0129). Shown in Inventory > Unreviewed. */
+  needsReview: z.boolean().optional(),
   /**
    * categories.id (FEATURE-05, migration 0045) — the real id behind the
    * `category` slug this row already carries from `productSchema`. `category`

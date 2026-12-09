@@ -159,6 +159,8 @@ const POS_ONLY_ALLOWED_ADMIN_READS: RegExp[] = [
  */
 const POS_ONLY_ALLOWED_ADMIN_WRITES: RegExp[] = [
   /^\/products\/?$/,
+  // The tick on an Unreviewed product (0129). The route still needs inventory.manage.
+  /^\/products\/[0-9a-f-]{36}\/reviewed\/?$/,
   /^\/barcodes\/generate\/?$/,
   /^\/categories(\/[0-9a-f-]{36})?\/?$/,
   /^\/promotions\/bulk\/?$/,

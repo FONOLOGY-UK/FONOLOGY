@@ -1,9 +1,9 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Lock, LogIn, LogOut } from 'lucide-react';
+import { ArrowLeft, Lock, LogIn, LogOut } from 'lucide-react';
 import {
   useLockSession,
   useSession,
@@ -12,6 +12,7 @@ import {
   useTodaySummary,
 } from '@/lib/data/hooks';
 import { formatGBP } from '@/lib/data/types';
+import { FROM_ADMIN_PARAM } from '@/lib/till-link';
 import { POS_TABS, can } from '@/lib/permissions.config';
 import { useStaffRole, useStaffPermissions } from '@/components/shared/can';
 import { FloatPrompt } from '@/components/admin/float-prompt';
@@ -54,6 +55,17 @@ export function PosShell({ children }: { children: ReactNode }) {
   // the fallback below already covers them, so simply do not ask.
   const { data: settings } = useSettings({ enabled: can(role, 'settings.manage', permissions) });
   const { mutate: lockSessionMutate } = useLockSession();
+  // "Back to Admin Panel": only for an admin who opened the till from the Admin Panel (the link
+  // carries `from=admin`; the till remembers it for this tab so it survives moving between till
+  // screens). Counter staff never see it: it also needs the admin permission, and a PIN-only
+  // session can't use the Admin Panel at all.
+  const [cameFromAdmin, setCameFromAdmin] = useState(false);
+  useEffect(() => {
+    if (window.location.search.includes(FROM_ADMIN_PARAM)) {
+      window.sessionStorage.setItem('fnl_till_from_admin', '1');
+    }
+    setCameFromAdmin(window.sessionStorage.getItem('fnl_till_from_admin') === '1');
+  }, [pathname]);
   const signOut = useSignOut();
   // Only for staff who hold sales.today: for anyone else the API refuses it with a 403, and
   // this polls every minute — so without the gate, a till would be refused once a minute all day.
@@ -203,6 +215,16 @@ export function PosShell({ children }: { children: ReactNode }) {
           ) : null}
 
           <div className="flex items-center gap-2">
+            {cameFromAdmin && can(role, 'settings.manage', permissions) && !session?.posOnly ? (
+              <Link
+                href="/admin/jobs"
+                onClick={() => window.sessionStorage.removeItem('fnl_till_from_admin')}
+                className="text-bone/80 hover:text-bone flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/20 px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-normal transition-colors hover:bg-white/10"
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                Back to Admin Panel
+              </Link>
+            ) : null}
             <span className="text-bone/70 max-w-[140px] truncate text-[13px] font-semibold">
               {staffName}
             </span>
@@ -219,9 +241,10 @@ export function PosShell({ children }: { children: ReactNode }) {
                 // Land on the staff door, not a signed-out till. Without this
                 // the counter is left on /pos with no session, which looks
                 // like a broken screen rather than a finished shift.
-                onClick={() =>
-                  signOut.mutate(undefined, { onSuccess: () => router.push('/staff-login') })
-                }
+                onClick={() => {
+                  window.sessionStorage.removeItem('fnl_till_from_admin');
+                  signOut.mutate(undefined, { onSuccess: () => router.push('/staff-login') });
+                }}
                 className="text-bone/50 hover:text-bone rounded-md p-2 transition-colors"
                 title="Sign out"
               >

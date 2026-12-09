@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/admin/field';
 import { cn } from '@/lib/utils';
+import { tillHref } from '@/lib/till-link';
 import { JobPartPicker } from './job-part-picker';
 
 /**
@@ -181,6 +182,7 @@ export function AddJobDialog({
   };
 
   const router = useRouter();
+  const pathname = usePathname();
 
   const submit = handleSubmit((values) => {
     const quoteNumber = values.quotePounds?.trim() ? Number(values.quotePounds) : null;
@@ -214,7 +216,8 @@ export function AddJobDialog({
           // A deposit is taken at the till, like any other payment: go there with the job.
           const deposit =
             depositNumber != null && !Number.isNaN(depositNumber) ? pounds(depositNumber) : 0;
-          if (deposit > 0) router.push(`/pos?job=${encodeURIComponent(job.id)}&amount=${deposit}`);
+          if (deposit > 0)
+            router.push(tillHref(pathname, `job=${encodeURIComponent(job.id)}&amount=${deposit}`));
         },
       },
     );

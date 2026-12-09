@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Printer, X } from 'lucide-react';
 import { PrintButton } from '@/components/shared/print-button';
@@ -14,6 +15,7 @@ import {
   nextJobStatuses,
 } from '@/lib/data/types';
 import { formatDateTime } from '@/lib/dates';
+import { tillHref } from '@/lib/till-link';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { JobLabel } from './job-label';
@@ -347,6 +349,7 @@ function PartsPanel({ job }: { job: Job }) {
  * exactly the bug this panel used to have.
  */
 function PaymentsPanel({ job }: { job: Job }) {
+  const pathname = usePathname();
   const {
     data: outstandingInfo,
     isPending: outstandingPending,
@@ -403,7 +406,9 @@ function PaymentsPanel({ job }: { job: Job }) {
               payments, the card-limit check and slip references — so there is one place money is
               taken. This opens it with the job on the ticket. */}
           <Button asChild variant="outline">
-            <Link href={`/pos?job=${encodeURIComponent(job.id)}`}>Take payment at the till</Link>
+            <Link href={tillHref(pathname, `job=${encodeURIComponent(job.id)}`)}>
+              Take payment at the till
+            </Link>
           </Button>
         </>
       ) : null}

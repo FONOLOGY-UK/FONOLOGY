@@ -1,7 +1,12 @@
 'use client';
 
 import { Printer } from 'lucide-react';
-import { useEnqueuePrintJob, usePettyCash, useTodayReport } from '@/lib/data/hooks';
+import {
+  useEnqueuePrintJob,
+  usePettyCash,
+  useTodayReport,
+  useUnshippedOrderCount,
+} from '@/lib/data/hooks';
 import { useStaffPermissions, useStaffRole } from '@/components/shared/can';
 import { can } from '@/lib/permissions.config';
 import { formatGBP, tenderLabel } from '@/lib/data/types';
@@ -27,6 +32,7 @@ import { cn } from '@/lib/utils';
  */
 export function DayView() {
   const report = useTodayReport();
+  const { data: unshipped = 0 } = useUnshippedOrderCount();
   const data = report.data;
 
   const dayLabel = new Date().toLocaleDateString('en-GB', {
@@ -82,6 +88,13 @@ export function DayView() {
           </p>
         </div>
       </header>
+
+      {unshipped > 0 ? (
+        <p className="border-red/30 bg-red/5 text-ink mb-4 rounded-md border px-3 py-2 text-sm font-semibold">
+          {unshipped} online {unshipped === 1 ? 'order is' : 'orders are'} still waiting to be
+          shipped or handed over.
+        </p>
+      ) : null}
 
       {/* The four numbers that matter on a shift. */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

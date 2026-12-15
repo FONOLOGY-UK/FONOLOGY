@@ -20,18 +20,24 @@ const router = adminMasterRouter;
 const listQuery = z.object({
   search: z.string().trim().max(100).optional(),
   barcode: z.string().trim().max(64).optional(),
+  /** A category, including everything nested under it. */
+  categoryId: z.string().uuid().optional(),
 });
+
+/** The most products one category can list, and one "add several" can take. */
+const MASTER_BULK_MAX = 1000;
 
 /**
  * The picker for "Add Product from Master List". `inMyShop` / `myProductId` say whether the
  * caller's shop already holds a copy (it can hold only one). `?search=` matches the name, the
  * subtitle, or a barcode of any copy or variation (client changes, Oct 2026 #1). `?barcode=` finds the masters a
- * scanned box already belongs to, so a duplicate is linked rather than created.
+ * scanned box already belongs to, so a duplicate is linked rather than created. `?categoryId=`
+ * lists a whole category (any depth under it), so all of it can be ticked at once.
  */
 router.get('/master', requireStaff, requirePermission('inventory.manage'), async (req, res) => {
   const parsed = listQuery.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
-  const { search, barcode } = parsed.data;
+  const { search, barcode, categoryId } = parsed.data;
   const shopId = readShop(req) ?? req.user!.shopId ?? null;
   const like = search ? `%${search.replace(/[%_]/g, '')}%` : null;
 
@@ -46,6 +52,11 @@ router.get('/master', requireStaff, requirePermission('inventory.manage'), async
       my_product_id: string | null;
       shop_count: number;
     }>`
+      with recursive branch as (
+        select id from categories where id = ${categoryId ?? null}::uuid
+        union
+        select c.id from categories c join branch b on c.parent_id = b.id
+      )
       select m.id, m.slug, rep.name, rep.sub, rep.barcode,
              (select url from product_images where product_id = rep.id order by position limit 1) as image,
              mine.id as my_product_id,
@@ -73,8 +84,10 @@ router.get('/master', requireStaff, requirePermission('inventory.manage'), async
          and (${barcode ?? null}::text is null
               or exists (select 1 from products b
                           where b.master_product_id = m.id and b.barcode = ${barcode ?? null}))
-       order by rep.name
-       limit 100
+         and (${categoryId ?? null}::uuid is null or rep.category_id in (select id from branch))
+       -- A category can be added whole, so what the shop lacks must never fall past the limit.
+       order by (${categoryId ?? null}::uuid is not null and mine.id is not null), rep.name
+       limit ${categoryId ? MASTER_BULK_MAX : 100}
     `.execute(db);
     return result.rows;
   });
@@ -131,7 +144,14 @@ async function copyMasterWithCost(
   return productId;
 }
 
-/** "Add Product from Master List": copy a master product into the caller's shop. */
+/**
+ * "Add Product from Master List": copy a master product into the caller's shop.
+ *
+ * The edit pop-up opens on the copy, and the product only counts as added once that is saved
+ * (client changes, Dec 2026). So it starts flagged needs_review: saving clears the flag, closing
+ * without saving removes the copy (`DELETE /products/:id/unsaved-copy`), and a browser that dies
+ * in between leaves it in Unreviewed, where staff can see it.
+ */
 router.post(
   '/master/:id/copy',
   requireStaff,
@@ -144,7 +164,11 @@ router.post(
 
     // withActor: the new product's 'created' rows in the change log (0104) carry who copied it.
     const { data: productId, error } = await attempt(() =>
-      withActor(req.user!.id, (trx) => copyMasterWithCost(trx, masterId, shopId, req.user!.id)),
+      withActor(req.user!.id, async (trx) => {
+        const id = await copyMasterWithCost(trx, masterId, shopId, req.user!.id);
+        await sql`update products set needs_review = true where id = ${id}::uuid`.execute(trx);
+        return id;
+      }),
     );
     if (error) {
       const taken = /already has a copy/.test(error.message);
@@ -159,7 +183,9 @@ router.post(
   },
 );
 
-const copyManyBody = z.object({ masterIds: z.array(z.string().uuid()).min(2).max(100) });
+const copyManyBody = z.object({
+  masterIds: z.array(z.string().uuid()).min(1).max(MASTER_BULK_MAX),
+});
 
 /**
  * Add several master products at once (client changes, Dec 2026). Each is copied exactly as a
@@ -217,6 +243,70 @@ router.patch(
   },
 );
 
+const reviewedManyBody = z.object({ productIds: z.array(z.string().uuid()).min(1).max(5000) });
+
+/**
+ * "Move to Inventory": tick off many Unreviewed products at once. Only this shop's own products
+ * that are still waiting are touched; the answer says how many moved.
+ */
+router.post(
+  '/products/reviewed-many',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const parsed = reviewedManyBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
+    const shopId = await writeShop(req, res);
+    if (!shopId) return;
+    const { data, error } = await attempt(() =>
+      withActor(req.user!.id, (trx) =>
+        trx
+          .updateTable('products')
+          .set({ needs_review: false })
+          .where('id', 'in', parsed.data.productIds)
+          .where('shop_id', '=', shopId)
+          .where('needs_review', '=', true)
+          .returning('id')
+          .execute(),
+      ),
+    );
+    if (error) return res.status(500).json({ error: 'Could not move those products.' });
+    return res.json({ moved: data.length });
+  },
+);
+
+/**
+ * The edit pop-up was closed without saving a product just copied from the master list: take the
+ * copy away again. Only ever removes a copy that is still waiting for review and has never held
+ * stock, been sold, or been used anywhere; anything else is kept, and stays in Unreviewed.
+ */
+router.delete(
+  '/products/:id/unsaved-copy',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const product = await productForRequest(req, req.params.id, true);
+    if (!product) return res.status(404).json({ error: 'Product not found.' });
+    const { data: removed, error } = await attempt(() =>
+      withActor(req.user!.id, async (trx) => {
+        const result = await sql<{ id: string }>`
+        delete from products p
+         where p.id = ${product.id}::uuid and p.needs_review and p.master_product_id is not null
+           and p.stock_qty = 0
+           and not exists (select 1 from product_variants v where v.product_id = p.id and v.stock_qty <> 0)
+           and not exists (select 1 from stock_movements x where x.product_id = p.id)
+           and not exists (select 1 from sale_lines x where x.product_id = p.id)
+           and not exists (select 1 from order_lines x where x.product_id = p.id)
+        returning p.id
+      `.execute(trx);
+        return result.rows.length > 0;
+      }),
+    );
+    // An error here is a table that still points at the product: it has been used, so it stays.
+    return res.json({ removed: !error && removed });
+  },
+);
+
 const linkBody = z.object({ masterProductId: z.string().uuid().optional() });
 
 /**
@@ -271,5 +361,168 @@ router.delete(
       .where('id', '=', product.id)
       .executeTakeFirstOrThrow();
     return res.json(await toAdminProduct(fresh));
+  },
+);
+
+/* ---------------------------------------------------------------------- */
+/* Same barcode in different shops (Chunk 3, Dec 2026)                      */
+/* ---------------------------------------------------------------------- */
+// Two shops that stock the same manufacturer barcode are the same product, so the website should
+// show one listing. This finds them (read-only) and joins them on request. Shop-made barcodes
+// (13 digits starting 29, the in-store range) never count: they only mean something inside one shop.
+
+type MatchMember = {
+  productId: string;
+  shopId: string;
+  shopName: string;
+  name: string;
+  masterId: string | null;
+};
+type MatchGroup = { barcode: string; members: MatchMember[]; joined: boolean };
+
+async function findBarcodeMatches(onlyBarcode?: string): Promise<MatchGroup[]> {
+  return findBarcodeMatchesIn(db, onlyBarcode);
+}
+
+async function findBarcodeMatchesIn(
+  executor: Parameters<ReturnType<typeof sql>['execute']>[0],
+  onlyBarcode?: string,
+): Promise<MatchGroup[]> {
+  const result = await sql<{
+    barcode: string;
+    product_id: string;
+    shop_id: string;
+    shop_name: string;
+    name: string;
+    master_id: string | null;
+  }>`
+    with codes as (
+      select p.id as product_id, btrim(p.barcode) as barcode
+        from products p where p.barcode is not null and btrim(p.barcode) <> ''
+      union
+      select b.product_id, btrim(b.barcode)
+        from product_barcodes b where b.variant_id is null
+    ),
+    real_codes as (
+      select c.* from codes c
+       where c.barcode !~ '^29[0-9]{11}$'
+         and (${onlyBarcode ?? null}::text is null or c.barcode = ${onlyBarcode ?? null}::text)
+    ),
+    multi as (
+      select c.barcode from real_codes c join products p on p.id = c.product_id
+       group by c.barcode having count(distinct p.shop_id) > 1
+    )
+    select c.barcode, p.id as product_id, p.shop_id, s.name as shop_name, p.name,
+           p.master_product_id as master_id
+      from real_codes c
+      join multi m on m.barcode = c.barcode
+      join products p on p.id = c.product_id
+      join shops s on s.id = p.shop_id
+     order by c.barcode, s.sort_order, p.created_at
+  `.execute(executor);
+  const groups = new Map<string, MatchMember[]>();
+  for (const r of result.rows) {
+    const list = groups.get(r.barcode) ?? [];
+    if (!list.some((m) => m.productId === r.product_id)) {
+      list.push({
+        productId: r.product_id,
+        shopId: r.shop_id,
+        shopName: r.shop_name,
+        name: r.name,
+        masterId: r.master_id,
+      });
+    }
+    groups.set(r.barcode, list);
+  }
+  return [...groups.entries()].map(([barcode, members]) => ({
+    barcode,
+    members,
+    joined: members.every((m) => m.masterId && m.masterId === members[0]?.masterId),
+  }));
+}
+
+/** Read-only: every manufacturer barcode that two or more shops hold, and whether it is already one listing. */
+router.get(
+  '/master/barcode-matches',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (_req, res) => {
+    const { data, error } = await attempt(() => findBarcodeMatches());
+    if (error) return res.status(500).json({ error: 'Could not look for matching barcodes.' });
+    return res.json({ groups: data });
+  },
+);
+
+const joinBody = z.object({ barcodes: z.array(z.string().trim().min(1).max(64)).min(1).max(500) });
+
+/**
+ * Join the listed barcodes' products into one master each (the oldest master wins; products with
+ * none get one). A shop never ends up with two copies of one master: if a shop holds two products
+ * with the barcode, that group is skipped and reported.
+ */
+router.post(
+  '/master/barcode-matches/join',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const parsed = joinBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
+    let joined = 0;
+    const skipped: { barcode: string; reason: string }[] = [];
+    for (const barcode of parsed.data.barcodes) {
+      const { data: outcome, error } = await attempt(() =>
+        withActor(req.user!.id, async (trx) => {
+          const found = await findBarcodeMatchesIn(trx, barcode);
+          const group = found[0];
+          if (!group || group.joined) return 'nothing' as const;
+          const shops = new Set(group.members.map((m) => m.shopId));
+          if (shops.size !== group.members.length) return 'two-in-one-shop' as const;
+          const masters = group.members.map((m) => m.masterId).filter((m): m is string => !!m);
+          let target = masters[0];
+          if (!target) {
+            const first = group.members[0]!;
+            const made = await sql<{ id: string }>`
+              insert into master_products (slug)
+              select slug from products where id = ${first.productId}::uuid returning id`.execute(
+              trx,
+            );
+            target = made.rows[0]!.id;
+          }
+          const oldMasters = [...new Set(masters)].filter((m) => m !== target);
+          // Moving a whole master across would collide if both masters have a copy in one shop.
+          for (const old of oldMasters) {
+            const clash = await sql`
+              select 1 from products a join products b on a.shop_id = b.shop_id
+               where a.master_product_id = ${old}::uuid and b.master_product_id = ${target}::uuid
+                 and a.id <> b.id limit 1`.execute(trx);
+            if (clash.rows.length > 0) return 'master-clash' as const;
+          }
+          for (const old of oldMasters) {
+            await sql`update products set master_product_id = ${target}::uuid
+                       where master_product_id = ${old}::uuid`.execute(trx);
+            await sql`delete from master_products where id = ${old}::uuid
+                       and not exists (select 1 from products where master_product_id = ${old}::uuid)`.execute(
+              trx,
+            );
+          }
+          for (const m of group.members) {
+            await sql`update products set master_product_id = ${target}::uuid
+                       where id = ${m.productId}::uuid`.execute(trx);
+          }
+          return 'joined' as const;
+        }),
+      );
+      if (error) skipped.push({ barcode, reason: 'The database refused it.' });
+      else if (outcome === 'joined') joined += 1;
+      else if (outcome === 'two-in-one-shop')
+        skipped.push({ barcode, reason: 'One shop holds two products with this barcode.' });
+      else if (outcome === 'master-clash')
+        skipped.push({
+          barcode,
+          reason:
+            'These are already on the master list as different products, with a copy in the same shop.',
+        });
+    }
+    return res.json({ joined, skipped });
   },
 );

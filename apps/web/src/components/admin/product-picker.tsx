@@ -87,16 +87,16 @@ export function ProductPicker({
 
       {/* selected chips — the fast way to see and undo a big multi-select */}
       {value.length > 0 ? (
-        <ul className="mb-2 flex flex-wrap gap-1.5">
+        <ul className="relative mb-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
           {value.map((id) => (
-            <li key={id}>
+            <li key={id} className="max-w-full">
               <button
                 type="button"
                 onClick={() => toggle(id)}
-                className="bg-ink text-bone hover:bg-red-deep inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold transition-colors duration-150"
+                className="bg-ink text-bone hover:bg-red-deep inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold transition-colors duration-150"
               >
-                {nameFor(id)}
-                <X className="size-3" aria-hidden="true" />
+                <span className="min-w-0 truncate">{nameFor(id)}</span>
+                <X className="size-3 shrink-0" aria-hidden="true" />
                 <span className="sr-only">Remove</span>
               </button>
             </li>

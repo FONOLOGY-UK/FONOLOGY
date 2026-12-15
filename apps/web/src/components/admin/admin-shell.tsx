@@ -30,6 +30,7 @@ import {
   MessageSquare,
   PackagePlus,
   ScanBarcode,
+  Link2,
   History,
   Star,
   Tag,
@@ -39,14 +40,22 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useLockSession, useSession, useSettings, useSignOut } from '@/lib/data/hooks';
+import {
+  useLockSession,
+  useSession,
+  useSettings,
+  useSignOut,
+  useUnshippedOrderCount,
+} from '@/lib/data/hooks';
 import { useStaffPermissions } from '@/components/shared/can';
 import { type Permission } from '@/lib/permissions.config';
 import { cn } from '@/lib/utils';
 import { FloatPrompt } from './float-prompt';
+import { PinSetup, useNeedsPin } from '@/components/shared/pin-setup';
 import { PinLock } from './pin-lock';
 import { ShopSwitcher } from './shop-switcher';
 import { AllShopsViewOnlyGuard } from './all-shops-guard';
+import { ShopConfirmDialog } from './shop-confirm-dialog';
 
 /**
  * Admin app shell (item 7): dark bench-wall sidebar against the paper work
@@ -116,6 +125,12 @@ const NAV_GROUPS: { heading: string | null; items: NavEntry[] }[] = [
         href: '/admin/goods-in/barcodes',
         icon: ScanBarcode,
         permission: 'reports.view',
+      },
+      {
+        label: 'Matching barcodes',
+        href: '/admin/barcode-matches',
+        icon: Link2,
+        permission: 'inventory.manage',
       },
       { label: 'Logs', href: '/admin/logs', icon: History, permission: 'reports.view' },
       {
@@ -214,9 +229,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // Locking goes to the server (`staff_sessions.locked`) so a reload can't undo it.
   const isStaff = session?.kind === 'staff';
   const locked = isStaff ? (session.locked ?? false) : false;
+  const needsPin = useNeedsPin();
+  const { data: unshipped = 0 } = useUnshippedOrderCount(isStaff && !locked && !needsPin);
   const lock = useCallback(() => {
-    if (isStaff) lockSessionMutate(undefined);
-  }, [isStaff, lockSessionMutate]);
+    // With no PIN there would be nothing to unlock it with.
+    if (isStaff && !needsPin) lockSessionMutate(undefined);
+  }, [isStaff, needsPin, lockSessionMutate]);
   const [mobileOpen, setMobileOpen] = useState(false);
   // Nav entries that declare a permission are hidden without it. UX only —
   // the server refuses the request either way.
@@ -340,6 +358,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
                       ) : null}
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
                       {item.label}
+                      {item.href === '/admin/orders' && unshipped ? (
+                        <span
+                          className="bg-red ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 text-white"
+                          aria-label={`${unshipped} online orders waiting`}
+                        >
+                          {unshipped}
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -450,8 +476,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
         <main className="admin-main min-w-0 px-4 py-6 sm:px-6 lg:px-8">
           <div className="mx-auto w-full max-w-[1200px]">
-            {/* "All shops" = view only, across the whole panel. */}
+            {/* "All shops": every change asks which shop first. */}
             <AllShopsViewOnlyGuard />
+            <ShopConfirmDialog />
             {isStaff && session.posOnly ? (
               // A PIN switch opens the till, never the dashboard — the API refuses
               // every /admin call for this session. The page used to render anyway
@@ -494,6 +521,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </div>
 
       <PinLock />
+      <PinSetup />
       {/*
         Not while locked. The float prompt is a Radix modal: it marks
         everything outside itself aria-hidden and traps focus, which left the
@@ -501,7 +529,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         opened at all, and a screen reader couldn't see it either. Nothing
         behind the lock needs prompting until it's open.
       */}
-      {locked ? null : <FloatPrompt />}
+      {locked || needsPin ? null : <FloatPrompt />}
     </div>
   );
 }

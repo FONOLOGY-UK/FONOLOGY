@@ -49,10 +49,18 @@ export function canRead(req: Request, shopId: string): boolean {
 }
 
 /** May this caller CHANGE a row that belongs to `shopId`? Owners may change any; others only their own. */
-export function canWrite(req: Request, shopId: string): boolean {
+export function canWrite(req: Request, shopId: string, anyShop = false): boolean {
   const user = req.user;
   if (!user || user.kind !== 'staff') return false;
-  if (user.staffRole === 'owner' && !user.posOnly) return true;
+  if (user.staffRole === 'owner' && !user.posOnly) {
+    // An owner who NAMED a shop (the dashboard always does, and from "All shops" the owner picks
+    // one in a confirm pop-up) may only change rows of that shop. A row from another shop is
+    // refused rather than quietly changed under the wrong name.
+    const named = typeof req.query.shop === 'string' ? req.query.shop : undefined;
+    // (`anyShop`: promotions, whose one offer can run in several shops at once.)
+    if (!anyShop && named && isUuid(named) && named !== shopId) return false;
+    return true;
+  }
   return user.shopId === shopId;
 }
 

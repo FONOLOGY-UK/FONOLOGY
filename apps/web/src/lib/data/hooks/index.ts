@@ -198,6 +198,10 @@ export {
   useCopyMasterProduct,
   useCopyManyMasterProducts,
   useMarkProductReviewed,
+  useMarkProductsReviewed,
+  useDiscardUnsavedCopy,
+  useBarcodeMatches,
+  useJoinBarcodeMatches,
   useShopComparison,
 } from './use-shops';
 export {
@@ -206,6 +210,7 @@ export {
   useCashEntriesPage,
   useDayClosesPage,
   useOrdersPage,
+  useUnshippedOrderCount,
   useBookingsPage,
 } from './use-pages';
 export {

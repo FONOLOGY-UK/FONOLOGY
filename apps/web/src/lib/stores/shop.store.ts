@@ -7,7 +7,7 @@ import { persist } from 'zustand/middleware';
  * Which shop an owner is LOOKING AT in the dashboard.
  *
  *   null     — their own shop (the default; what the dashboard showed before there were shops)
- *   'all'    — every shop combined (reads only; a change needs a real shop, and the API says so)
+ *   'all'    — every shop combined (reads; a change asks which shop first)
  *   <uuid>   — that shop
  *
  * Employees never use it: the server pins them to their own shop whatever is asked. This is only
@@ -39,8 +39,8 @@ export const ALL_SHOPS_VIEW_ONLY_MESSAGE = 'Please select a specific shop first 
 /**
  * True while the dashboard is showing "All shops" — set by AllShopsViewOnlyGuard, which knows the
  * EFFECTIVE choice (an owner with no shop of their own lands on All shops without choosing it).
- * The whole admin panel is view-only then: the guard stops write buttons, the API client refuses
- * to send a write, and the API refuses one that names `shop=all`.
+ * A change made then asks which shop it is for (shop-confirm.store.ts); the API refuses one that
+ * still names `shop=all`, and one whose row belongs to a different shop than the one named.
  */
 export const useAllShopsViewOnly = create<{ on: boolean; set: (on: boolean) => void }>()((set) => ({
   on: false,

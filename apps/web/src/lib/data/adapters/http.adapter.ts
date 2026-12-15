@@ -1,12 +1,11 @@
 import { z } from 'zod';
-import {
-  ALL_SHOPS_VIEW_ONLY_MESSAGE,
-  currentShopSelection,
-  isAllShopsViewOnly,
-} from '@/lib/stores/shop.store';
+import { currentShopSelection, isAllShopsViewOnly } from '@/lib/stores/shop.store';
+import { askWhichShop } from '@/lib/stores/shop-confirm.store';
 import type { DataAdapter } from './types';
 import { isSameSite } from '../../same-site';
 import {
+  barcodeMatchesSchema,
+  barcodeJoinResultSchema,
   goodsInCreatedProductSchema,
   printAgentSchema,
   printerNamesSchema,
@@ -275,6 +274,11 @@ const SHOP_SCOPED_PREFIXES = [
   '/print/status',
 ];
 
+function withShop(path: string, shopId: string): string {
+  const bare = path.replace(/([?&])shop=[^&]*&?/, '$1').replace(/[?&]$/, '');
+  return `${bare}${bare.includes('?') ? '&' : '?'}shop=${encodeURIComponent(shopId)}`;
+}
+
 function withShopSelection(path: string): string {
   if (typeof window === 'undefined' || !window.location.pathname.startsWith('/admin')) return path;
   const selected = currentShopSelection();
@@ -296,19 +300,23 @@ const VIEW_ONLY_EXEMPT = [
   '/print/',
 ];
 
-function refuseWriteInAllShops(path: string, method: string): void {
-  if (method === 'GET' || method === 'HEAD') return;
-  if (typeof window === 'undefined' || !window.location.pathname.startsWith('/admin')) return;
-  if (!isAllShopsViewOnly() || VIEW_ONLY_EXEMPT.some((p) => path.startsWith(p))) return;
-  throw new ApiError(403, ALL_SHOPS_VIEW_ONLY_MESSAGE);
+/**
+ * From "All shops" the owner can change things, but never without saying which shop: the pop-up
+ * asks, and the answer becomes the `?shop=` of the request (the API checks the row belongs to it).
+ */
+async function shopForChange(path: string, method: string): Promise<string | null> {
+  if (method === 'GET' || method === 'HEAD') return null;
+  if (typeof window === 'undefined' || !window.location.pathname.startsWith('/admin')) return null;
+  if (!isAllShopsViewOnly() || VIEW_ONLY_EXEMPT.some((p) => path.startsWith(p))) return null;
+  return askWhichShop();
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
 export async function apiFetch(rawPath: string, init?: RequestInit): Promise<Response> {
-  refuseWriteInAllShops(rawPath, (init?.method ?? 'GET').toUpperCase());
-  const path = withShopSelection(rawPath);
+  const chosenShop = await shopForChange(rawPath, (init?.method ?? 'GET').toUpperCase());
+  const path = chosenShop ? withShop(rawPath, chosenShop) : withShopSelection(rawPath);
   // A FormData body (product image upload) must NOT get a hardcoded
   // application/json header — fetch needs to set its own
   // multipart/form-data boundary, which forcing this header would break.
@@ -1401,10 +1409,11 @@ export const httpAdapter: DataAdapter = {
     return shopSummarySchema.array().parse(await res.json());
   },
 
-  async listMasterProducts(query: { search?: string; barcode?: string }) {
+  async listMasterProducts(query: { search?: string; barcode?: string; categoryId?: Id }) {
     const params = new URLSearchParams();
     if (query.search) params.set('search', query.search);
     if (query.barcode) params.set('barcode', query.barcode);
+    if (query.categoryId) params.set('categoryId', query.categoryId);
     const qs = params.toString();
     const res = await apiFetch(`/admin/master${qs ? `?${qs}` : ''}`);
     return masterProductSchema.array().parse(await res.json());
@@ -1437,6 +1446,34 @@ export const httpAdapter: DataAdapter = {
       body: JSON.stringify({}),
     });
     return adminProductSchema.parse(await res.json());
+  },
+
+  async markProductsReviewed(productIds: Id[]) {
+    const res = await apiFetch('/admin/products/reviewed-many', {
+      method: 'POST',
+      body: JSON.stringify({ productIds }),
+    });
+    return z.object({ moved: z.number().int() }).parse(await res.json());
+  },
+
+  async listBarcodeMatches() {
+    const res = await apiFetch('/admin/master/barcode-matches');
+    return barcodeMatchesSchema.parse(await res.json()).groups;
+  },
+
+  async joinBarcodeMatches(barcodes: string[]) {
+    const res = await apiFetch('/admin/master/barcode-matches/join', {
+      method: 'POST',
+      body: JSON.stringify({ barcodes }),
+    });
+    return barcodeJoinResultSchema.parse(await res.json());
+  },
+
+  async discardUnsavedCopy(productId: Id) {
+    const res = await apiFetch(`/admin/products/${encodeURIComponent(productId)}/unsaved-copy`, {
+      method: 'DELETE',
+    });
+    return z.object({ removed: z.boolean() }).parse(await res.json());
   },
 
   async getShopComparison(query: AnalyticsQuery) {

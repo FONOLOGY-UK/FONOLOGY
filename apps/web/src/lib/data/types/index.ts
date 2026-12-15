@@ -31,3 +31,4 @@ export * from './analytics';
 // ---- employee POS + auth (items 8–9) ----
 export * from './pos';
 export * from './auth';
+export * from './barcode-matches';

@@ -73,6 +73,7 @@ staffRouter.post('/signin', async (req, res) => {
       'idle_lock_minutes',
       'pos_default_category_id',
       'shop_id',
+      'pin_hash',
     ])
     .where('id', '=', account.id)
     .executeTakeFirst();
@@ -139,7 +140,9 @@ staffRouter.post('/signin', async (req, res) => {
 
   const permissions = await loadPermissions(staffRow.id);
 
-  return res.json(staffAuthUser(staffRow, permissions, { staffSessionId }));
+  return res.json(
+    staffAuthUser(staffRow, permissions, { staffSessionId, hasPin: staffRow.pin_hash !== null }),
+  );
 });
 
 /** Sets (or changes) the caller's own PIN. Hashed immediately — never logged raw. */
@@ -469,6 +472,7 @@ staffRouter.post('/session/switch', requireStaff, async (req, res) => {
 
   return res.json(
     staffAuthUser(target as unknown as StaffAuthRow, permissions, {
+      hasPin: true, // a switch is only ever made with their PIN
       staffSessionId: created.id,
       posOnly: true,
     }),

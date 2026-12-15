@@ -49,6 +49,11 @@ export interface ApiAuthUser {
    * Present only for staff. The category the till opens on for them (0125); null = All.
    */
   posDefaultCategoryId?: string | null;
+  /**
+   * Present only for staff. True until they set their own PIN; the API refuses their writes until
+   * then (middleware/auth.ts blockWritesUntilPinSet).
+   */
+  needsPin?: boolean;
 }
 
 /** The columns every staff AuthUser is built from. */
@@ -90,7 +95,7 @@ export interface StaffAuthRow {
 export function staffAuthUser(
   staff: StaffAuthRow,
   permissions: Permission[],
-  session: { staffSessionId: string; locked?: boolean; posOnly?: boolean },
+  session: { staffSessionId: string; hasPin: boolean; locked?: boolean; posOnly?: boolean },
 ): ApiAuthUser {
   return {
     id: staff.id,
@@ -106,6 +111,7 @@ export function staffAuthUser(
     posOnly: session.posOnly ?? false,
     idleLockMinutes: staff.idle_lock_minutes ?? null,
     posDefaultCategoryId: staff.pos_default_category_id ?? null,
+    needsPin: !session.hasPin,
   };
 }
 
@@ -170,6 +176,7 @@ export async function resolveSession(req: Request, res: Response): Promise<ApiAu
       (row.staff_permissions ?? []) as Permission[],
       {
         staffSessionId: staffCookie!,
+        hasPin: row.staff_has_pin ?? false,
         locked: row.staff_session_locked ?? false,
         posOnly: row.staff_session_pos_only ?? false,
       },

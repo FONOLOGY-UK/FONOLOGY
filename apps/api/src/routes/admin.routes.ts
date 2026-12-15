@@ -41,7 +41,15 @@ adminRouter.use('/products/:id', async (req, res, next) => {
   if (!product) return next(); // the handler answers 404 itself
   const allowed =
     req.method === 'GET' ? canRead(req, product.shop_id) : canWrite(req, product.shop_id);
-  if (!allowed) return res.status(404).json({ error: 'Product not found.' });
+  if (!allowed) {
+    const named = req.query.shop;
+    if (req.method !== 'GET' && typeof named === 'string' && named !== product.shop_id) {
+      return res.status(409).json({
+        error: 'That product belongs to a different shop than the one chosen. Nothing was changed.',
+      });
+    }
+    return res.status(404).json({ error: 'Product not found.' });
+  }
   next();
 });
 

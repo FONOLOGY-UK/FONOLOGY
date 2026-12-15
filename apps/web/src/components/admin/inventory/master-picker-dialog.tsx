@@ -1,13 +1,15 @@
 'use client';
 
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Check, Search } from 'lucide-react';
 import {
+  useAdminCategories,
   useCopyManyMasterProducts,
   useCopyMasterProduct,
   useMasterProducts,
 } from '@/lib/data/hooks';
 import type { AdminProduct } from '@/lib/data/types';
+import { flattenTree, indentedLabel } from '@/lib/category-tree';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,8 +20,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusChip } from '@/components/admin/status-chip';
+
+/** How many the API sends when no category is chosen (a chosen category comes whole). */
+const UNFILTERED_LIMIT = 100;
+/** How many it sends of one category, those this shop lacks first. Also the most one add can take. */
+const CATEGORY_LIMIT = 1000;
 
 /**
  * "Add Product from Master List": pull a product another shop already stocks into THIS shop.
@@ -37,12 +45,21 @@ export function MasterPickerDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Called with the new copy, so the caller can open it to set a price and receive stock. */
+  /**
+   * Called with the copy of a single add, so the caller can open it to set a price and stock. It
+   * only counts as added once that pop-up is saved; the caller takes it back otherwise.
+   */
   onAdded: (product: AdminProduct) => void;
 }) {
   const [search, setSearch] = useState('');
   const deferred = useDeferredValue(search.trim());
-  const { data, isPending, isError } = useMasterProducts({ search: deferred }, open);
+  const [categoryId, setCategoryId] = useState('');
+  const { data: categories } = useAdminCategories();
+  const categoryTree = useMemo(() => flattenTree(categories ?? []), [categories]);
+  const { data, isPending, isError } = useMasterProducts(
+    { search: deferred, categoryId: categoryId || undefined },
+    open,
+  );
   const copy = useCopyMasterProduct();
   const copyMany = useCopyManyMasterProducts();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -53,6 +70,21 @@ export function MasterPickerDialog({
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      return next;
+    });
+
+  // "Select all" covers what is listed and not in this shop yet. Ticks made under another
+  // category or search stay, and are counted at the bottom.
+  const addable = (data ?? []).filter((item) => !item.inMyShop);
+  const listedTicked = addable.filter((item) => picked.has(item.id)).length;
+  const allTicked = addable.length > 0 && listedTicked === addable.length;
+  const toggleAll = () =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const item of addable) {
+        if (allTicked) next.delete(item.id);
+        else next.add(item.id);
+      }
       return next;
     });
 
@@ -82,25 +114,67 @@ export function MasterPickerDialog({
         <DialogHeader>
           <DialogTitle>Add from the master list</DialogTitle>
           <DialogDescription>
-            Products other shops already stock. Adding one puts it in your inventory with no stock —
-            you set your own price and receive your own. Cost starts at what the first shop paid.
+            Products other shops already stock. Adding one opens it with no stock, so you can set
+            your own price and count. It is only added when you press Save. Cost starts at what the
+            first shop paid.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="relative">
-          <Search
-            className="text-muted pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <Input
-            autoFocus
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or barcode, or scan…"
-            aria-label="Search the master list"
-            className="pl-9"
-          />
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_240px]">
+          <div className="relative">
+            <Search
+              className="text-muted pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <Input
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name or barcode, or scan…"
+              aria-label="Search the master list"
+              className="pl-9"
+            />
+          </div>
+          <Select
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            aria-label="Filter the master list by category"
+          >
+            <option value="">All categories</option>
+            {categoryTree.map(({ category, depth }) => (
+              <option key={category.id} value={category.id}>
+                {indentedLabel(category.label, depth)}
+              </option>
+            ))}
+          </Select>
         </div>
+
+        {addable.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-ink flex cursor-pointer items-center gap-2 pl-2.5 text-sm font-semibold">
+              <input
+                type="checkbox"
+                className="size-4 cursor-pointer"
+                checked={allTicked}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allTicked && listedTicked > 0;
+                }}
+                onChange={toggleAll}
+              />
+              Select all ({addable.length})
+            </label>
+            {!categoryId && data && data.length >= UNFILTERED_LIMIT ? (
+              <p className="text-muted text-xs">
+                Showing the first {UNFILTERED_LIMIT}. Choose a category to see all of it.
+              </p>
+            ) : null}
+            {categoryId && addable.length >= CATEGORY_LIMIT ? (
+              <p className="text-muted text-xs">
+                Showing {CATEGORY_LIMIT} at a time. Add these, then open this again for the rest.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="max-h-[360px] overflow-y-auto">
           {isError ? (
@@ -115,7 +189,9 @@ export function MasterPickerDialog({
             <p className="text-muted py-6 text-center text-sm">
               {deferred
                 ? `Nothing on the master list matches “${deferred}”.`
-                : 'The master list is empty.'}
+                : categoryId
+                  ? 'Nothing on the master list in this category.'
+                  : 'The master list is empty.'}
             </p>
           ) : (
             <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -172,13 +248,17 @@ export function MasterPickerDialog({
         <DialogFooter className="items-center sm:justify-between">
           <p className="text-muted text-xs">
             {picked.size === 0
-              ? 'Tick products to add several at once. They go live and wait in Unreviewed.'
+              ? 'Tick products, or Select all, to add several at once. They go live and wait in Unreviewed.'
               : picked.size === 1
-                ? '1 selected — opens the product so you can set price and stock.'
+                ? '1 selected — opens the product. It is added when you press Save.'
                 : `${picked.size} selected — added straight away, live for sale, under Unreviewed.`}
           </p>
           <Button disabled={picked.size === 0 || busy} onClick={addPicked}>
-            {picked.size > 1 ? `Add ${picked.size} products` : 'Add selected'}
+            {copyMany.isPending
+              ? 'Adding…'
+              : picked.size > 1
+                ? `Add ${picked.size} products`
+                : 'Add selected'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,4 +1,6 @@
 import type {
+  BarcodeMatchGroup,
+  BarcodeJoinResult,
   PagedBookings,
   PagedCashEntries,
   PagedDayCloses,
@@ -358,7 +360,12 @@ export interface DataAdapter {
   /** Every open shop's figures side by side for a range (owner). */
   getShopComparison(query: AnalyticsQuery): Promise<ShopComparison>;
   /** The master list, for "Add Product from Master List". */
-  listMasterProducts(query: { search?: string; barcode?: string }): Promise<MasterProduct[]>;
+  listMasterProducts(query: {
+    search?: string;
+    barcode?: string;
+    /** This category and everything under it. */
+    categoryId?: Id;
+  }): Promise<MasterProduct[]>;
   /** Copy a master product into the caller's shop (no stock, no cost). */
   copyMasterProduct(masterId: Id): Promise<AdminProduct>;
   /** Several master products at once; each lands live in Inventory > Unreviewed (0129). */
@@ -367,6 +374,14 @@ export interface DataAdapter {
   ): Promise<{ added: number; failed: { masterId: string; error: string }[] }>;
   /** The tick on an Unreviewed product: it joins the normal inventory list. */
   markProductReviewed(productId: Id): Promise<AdminProduct>;
+  /** Several Unreviewed products into Inventory in one go. */
+  markProductsReviewed(productIds: Id[]): Promise<{ moved: number }>;
+  /** Read-only: manufacturer barcodes that two or more shops hold. */
+  listBarcodeMatches(): Promise<BarcodeMatchGroup[]>;
+  /** Join the products behind these barcodes into one website listing each. */
+  joinBarcodeMatches(barcodes: string[]): Promise<BarcodeJoinResult>;
+  /** Takes back a master-list copy whose pop-up was closed unsaved. False = it was kept. */
+  discardUnsavedCopy(productId: Id): Promise<{ removed: boolean }>;
   /** Owner only: every shop with its details, including closed ones. */
   listAdminShops(): Promise<AdminShop[]>;
   saveShop(input: AdminShopInput & { id?: Id }): Promise<AdminShop>;

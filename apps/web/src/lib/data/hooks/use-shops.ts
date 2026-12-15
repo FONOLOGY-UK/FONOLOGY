@@ -38,15 +38,21 @@ export function useSaveShop() {
 }
 
 /** The master list for the picker. `enabled` keeps it from loading until the dialog is open. */
-export function useMasterProducts(query: { search?: string; barcode?: string }, enabled = true) {
+export function useMasterProducts(
+  query: { search?: string; barcode?: string; categoryId?: Id },
+  enabled = true,
+) {
   return useQuery({
-    queryKey: ['master-products', query.search ?? '', query.barcode ?? ''],
+    queryKey: ['master-products', query.search ?? '', query.barcode ?? '', query.categoryId ?? ''],
     queryFn: () => dataAdapter.listMasterProducts(query),
     enabled,
   });
 }
 
-/** Copy a master product into this shop. Refreshes the inventory the new copy lands in. */
+/**
+ * Copy one master product so its pop-up can be filled in. It only counts as added once that
+ * pop-up is saved: closing it unsaved takes the copy back (`useDiscardUnsavedCopy`).
+ */
 export function useCopyMasterProduct() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -54,7 +60,7 @@ export function useCopyMasterProduct() {
     onSuccess: (product) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
       queryClient.invalidateQueries({ queryKey: ['master-products'] });
-      toast(`${product.name} added to your shop — set your price and stock`);
+      toast(`Press Save to add ${product.name} to your shop`);
     },
     onError: (error) => toast(error.message || 'Could not add that product — try again.'),
   });
@@ -90,6 +96,40 @@ export function useMarkProductReviewed() {
   });
 }
 
+/** Move every ticked Unreviewed product into Inventory in one go. */
+export function useMarkProductsReviewed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (productIds: Id[]) => dataAdapter.markProductsReviewed(productIds),
+    onSuccess: ({ moved }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+      toast(moved === 1 ? '1 product moved to Inventory' : `${moved} products moved to Inventory`);
+    },
+    onError: (error) => toast(error.message || 'Could not move those products — try again.'),
+  });
+}
+
+/** The pop-up for a single master-list add was closed without saving: take the copy back. */
+export function useDiscardUnsavedCopy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: Id) => dataAdapter.discardUnsavedCopy(productId),
+    onSuccess: ({ removed }) => {
+      toast(
+        removed
+          ? 'Not saved, so it was not added'
+          : 'Kept in Unreviewed because it already has stock or sales',
+      );
+    },
+    onError: (error) =>
+      toast(error.message || 'Could not take that product back — it is in Unreviewed.'),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+      queryClient.invalidateQueries({ queryKey: ['master-products'] });
+    },
+  });
+}
+
 /** The side-by-side shop report for a range. `enabled` keeps employees (who can't) from asking. */
 export function useShopComparison(query: AnalyticsQuery, enabled: boolean) {
   return useQuery({
@@ -97,5 +137,29 @@ export function useShopComparison(query: AnalyticsQuery, enabled: boolean) {
     queryFn: () => dataAdapter.getShopComparison(query),
     enabled,
     placeholderData: (previous) => previous,
+  });
+}
+
+/** Read-only list of barcodes that two or more shops hold, and whether they are joined yet. */
+export function useBarcodeMatches() {
+  return useQuery({
+    queryKey: ['barcode-matches'],
+    queryFn: () => dataAdapter.listBarcodeMatches(),
+  });
+}
+
+/** Join the ticked barcodes' products into one website listing each. */
+export function useJoinBarcodeMatches() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (barcodes: string[]) => dataAdapter.joinBarcodeMatches(barcodes),
+    onSuccess: ({ joined, skipped }) => {
+      queryClient.invalidateQueries({ queryKey: ['barcode-matches'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+      toast(
+        `${joined} joined${skipped.length ? `, ${skipped.length} skipped (${skipped[0]?.reason})` : ''}`,
+      );
+    },
+    onError: (error) => toast(error.message || 'Could not join those — try again.'),
   });
 }

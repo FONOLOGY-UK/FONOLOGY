@@ -60,7 +60,7 @@ export function ShopSwitcher() {
       </select>
       {value === 'all' ? (
         <p className="text-bone/45 mt-1.5 px-2 text-[11px] leading-snug">
-          Combined view. Pick a shop to add or change anything.
+          Combined view. Each change asks which shop it is for.
         </p>
       ) : null}
     </div>

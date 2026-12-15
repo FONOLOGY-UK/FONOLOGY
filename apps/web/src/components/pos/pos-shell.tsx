@@ -7,6 +7,7 @@ import { ArrowLeft, Lock, LogIn, LogOut } from 'lucide-react';
 import {
   useLockSession,
   useSession,
+  useUnshippedOrderCount,
   useSettings,
   useSignOut,
   useTodaySummary,
@@ -17,6 +18,7 @@ import { POS_TABS, can } from '@/lib/permissions.config';
 import { useStaffRole, useStaffPermissions } from '@/components/shared/can';
 import { FloatPrompt } from '@/components/admin/float-prompt';
 import { PinLock } from '@/components/admin/pin-lock';
+import { PinSetup, useNeedsPin } from '@/components/shared/pin-setup';
 import { useTillShop } from './use-till-shop';
 import { cn } from '@/lib/utils';
 
@@ -93,9 +95,13 @@ export function PosShell({ children }: { children: ReactNode }) {
   // of truth (see PinLock's own comment: a reload cannot lift this).
   const isStaff = session?.kind === 'staff';
   const locked = isStaff ? (session.locked ?? false) : false;
+  const needsPin = useNeedsPin();
+  const hasOrdersTab = tabs.some((tab) => tab.href === '/pos/orders');
+  const { data: unshipped = 0 } = useUnshippedOrderCount(hasOrdersTab && !locked && !needsPin);
   const lock = useCallback(() => {
-    if (isStaff) lockSessionMutate(undefined);
-  }, [isStaff, lockSessionMutate]);
+    // With no PIN there would be nothing to unlock it with.
+    if (isStaff && !needsPin) lockSessionMutate(undefined);
+  }, [isStaff, needsPin, lockSessionMutate]);
 
   // ---- idle timeout -> screen lock (same pattern as admin-shell; never
   // loses the ticket — it's an overlay, not a navigation) ----
@@ -182,6 +188,14 @@ export function PosShell({ children }: { children: ReactNode }) {
                   )}
                 >
                   {tab.label}
+                  {tab.href === '/pos/orders' && unshipped ? (
+                    <span
+                      className="bg-ember ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 text-white"
+                      aria-label={`${unshipped} online orders waiting`}
+                    >
+                      {unshipped}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}
@@ -298,7 +312,8 @@ export function PosShell({ children }: { children: ReactNode }) {
       </main>
 
       <PinLock allowSwitching />
-      {locked ? null : <FloatPrompt />}
+      <PinSetup />
+      {locked || needsPin ? null : <FloatPrompt />}
     </div>
   );
 }

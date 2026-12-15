@@ -298,6 +298,7 @@ export interface DayReportPayload {
    * the float, cash in and out, what should be there, and the count once the day is closed
    * (client bug report, 24 Oct 2026, item 5.2). Optional, like pettyCash, for older agents.
    */
+  onlineOrdersWaiting?: number;
   cashDrawer?: {
     float: number;
     cashSales: number;
@@ -711,6 +712,14 @@ async function buildDayReport(
 
   const petty = shopId ? await pettyCashDay(shopId, report.date) : null;
   const drawer = shopId ? await computeExpectedCash(report.date, shopId) : null;
+  const waiting = shopId
+    ? await db
+        .selectFrom('orders')
+        .select((eb) => eb.fn.countAll<number>().as('n'))
+        .where('fulfilment_shop_id', '=', shopId)
+        .where('status', 'in', ['paid', 'ready'])
+        .executeTakeFirst()
+    : undefined;
   const closed = shopId
     ? await db
         .selectFrom('day_close')
@@ -746,6 +755,7 @@ async function buildDayReport(
           },
         }
       : {}),
+    onlineOrdersWaiting: Number(waiting?.n ?? 0),
     ...(drawer
       ? {
           cashDrawer: {

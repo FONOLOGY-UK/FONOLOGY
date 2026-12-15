@@ -330,13 +330,6 @@
   outline: none;
 }
 
-/* "All shops" = view only: a change button reads as disabled but stays
-   clickable, so pressing it can say why. See components/admin/all-shops-guard.tsx. */
-[data-all-shops='view-only'] [data-view-only-blocked] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* ---- press feedback for the counter and the admin ---------------------------
    The till is used by touch: a key or tile should answer the moment it is pressed, not when the
    finger lifts. Applies to every plain button on these screens; the drop-down selects are left

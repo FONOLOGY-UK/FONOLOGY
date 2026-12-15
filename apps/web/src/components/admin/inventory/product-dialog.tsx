@@ -264,6 +264,7 @@ export function ProductDialog({
   product,
   prefill = null,
   onCreated,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -272,6 +273,8 @@ export function ProductDialog({
   prefill?: ProductPrefill | null;
   /** After a new product saves, with the cost per unit it was given (pence). */
   onCreated?: (costPrice: number) => void;
+  /** After an existing product saves, before the pop-up closes. */
+  onSaved?: () => void;
 }) {
   const createProduct = useCreateProduct();
   const costRole = useStaffRole('employee');
@@ -746,6 +749,7 @@ export function ProductDialog({
           return null;
         });
       if (!saved) return;
+      onSaved?.();
       await finishOffers(product.id, product.name);
       return;
     }

@@ -763,6 +763,15 @@ export function renderDayReport(
     rule(enc, cols);
   }
 
+  // Online orders still to post or hand over (hub shop's till only has any).
+  if (report.onlineOrdersWaiting) {
+    enc
+      .bold(true)
+      .line(twoColumn('ONLINE ORDERS NOT SHIPPED', String(report.onlineOrdersWaiting), cols))
+      .bold(false);
+    rule(enc, cols);
+  }
+
   // Petty cash is its own pot, not part of the takings or the drawer (client changes Oct 2026 #7).
   if (report.pettyCash) {
     const p = report.pettyCash;

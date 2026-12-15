@@ -46,6 +46,7 @@ export function DataTable<TData>({
   rowClassName,
   search,
   onSearchChange,
+  resetKey,
   server,
 }: {
   data: TData[] | undefined;
@@ -73,6 +74,8 @@ export function DataTable<TData>({
    */
   search?: string;
   onSearchChange?: (value: string) => void;
+  /** Which list is showing (a tab, a category). When it changes the table goes back to page 1. */
+  resetKey?: string;
   /**
    * Server paging: the rows in `data` are ONE page of a longer list the server holds. The table
    * stops filtering and paging them itself — search and filters are the caller's to send to the
@@ -153,16 +156,17 @@ export function DataTable<TData>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalFilter]);
 
-  // Switching shop (top-left "Viewing") is a different list: start it on page 1, like any shop does.
+  // Switching shop (top-left "Viewing"), tab or category is a different list: start it on page 1.
   // The first run is skipped so a page opened mid-list is not touched.
-  const lastShop = useRef(shopSelection);
+  const listKey = `${shopSelection ?? ''}|${resetKey ?? ''}`;
+  const lastList = useRef(listKey);
   useEffect(() => {
-    if (lastShop.current === shopSelection) return;
-    lastShop.current = shopSelection;
+    if (lastList.current === listKey) return;
+    lastList.current = listKey;
     setPagination((p) => (p.pageIndex === 0 ? p : { ...p, pageIndex: 0 }));
     if (server && server.pageIndex !== 0) server.onPageChange(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shopSelection]);
+  }, [listKey]);
 
   // A new page starts at the top of the screen, not where the last one was scrolled to. The window
   // scrolls in admin; any scrolling box around the table (the till) goes back to its top too.

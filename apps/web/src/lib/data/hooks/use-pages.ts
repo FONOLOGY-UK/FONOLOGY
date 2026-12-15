@@ -72,3 +72,24 @@ export function useBookingsPage(query: PageRequest & { status?: string[]; search
     placeholderData: keepPreviousData,
   });
 }
+
+/**
+ * How many paid online orders are still waiting to be shipped or handed over (paid or ready).
+ * Drives the badge on the Online orders tab. Key starts with `orders`, so any order change
+ * refreshes it; it also re-checks every minute so a new order shows up without a reload.
+ */
+export function useUnshippedOrderCount(enabled = true) {
+  return useQuery({
+    queryKey: ['orders', 'unshipped-count'] as const,
+    queryFn: async () => {
+      const page = await dataAdapter.listOrdersPage({
+        limit: 1,
+        offset: 0,
+        status: ['paid', 'ready'],
+      });
+      return page.total;
+    },
+    enabled,
+    refetchInterval: 60_000,
+  });
+}

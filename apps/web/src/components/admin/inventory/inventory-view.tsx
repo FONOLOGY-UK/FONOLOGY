@@ -16,12 +16,15 @@ import {
 } from 'lucide-react';
 import {
   useAdjustStock,
+  useAdminCategories,
   useAdminProducts,
   useDeleteProduct,
+  useDiscardUnsavedCopy,
   useEnqueuePrintJob,
   useInventorySummary,
   useRestoreProduct,
   useMarkProductReviewed,
+  useMarkProductsReviewed,
   useLookupBarcode,
 } from '@/lib/data/hooks';
 import { useBarcodeScan } from '@/lib/scanner/use-barcode-scan';
@@ -31,8 +34,10 @@ import { scanFailSound, scanOkSound } from '@/lib/scanner/scan-sound';
 import type { AdminProduct } from '@/lib/data/types';
 import { PRODUCT_ART } from '@/components/storefront/art';
 import { formatGBP, productIsLowStock, unitMargin } from '@/lib/data/types';
+import { branchIds, flattenTree, indentedLabel } from '@/lib/category-tree';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Select } from '@/components/ui/select';
 import { DataTable } from '@/components/admin/data-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { RowActionsMenu, type RowAction } from '@/components/admin/row-actions-menu';
@@ -57,6 +62,10 @@ const ProductDialog = dynamic(() => import('./product-dialog').then((m) => m.Pro
  * `hideCosts` (item 8): the employee panel reuses this module without the
  * cost/margin columns — permission `costs.view` in permissions.config.ts.
  */
+
+/** What the search box matches: anything in the row (name, supplier, barcode, category…). */
+const rowMatchesSearch = (p: AdminProduct, query: string) =>
+  JSON.stringify(p).toLowerCase().includes(query);
 
 const isUnreviewed = (p: AdminProduct) => p.needsReview === true && p.isActive !== false;
 
@@ -93,10 +102,18 @@ export function InventoryView({
   const deleteProduct = useDeleteProduct();
   const restoreProduct = useRestoreProduct();
   const markReviewed = useMarkProductReviewed();
+  const markManyReviewed = useMarkProductsReviewed();
+  const discardCopy = useDiscardUnsavedCopy();
+  const { data: categories } = useAdminCategories();
   const enqueuePrint = useEnqueuePrintJob();
 
   const [filter, setFilter] = useState<StockFilter>(initialFilter);
+  const [categoryId, setCategoryId] = useState('');
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<AdminProduct | null>(null);
+  // A single master-list add whose pop-up has not been saved yet. Saving keeps it; closing the
+  // pop-up without saving takes it back.
+  const freshCopy = useRef<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [masterOpen, setMasterOpen] = useState(false);
   // Stays mounted after the first open, so closing it keeps its exit animation.
@@ -176,27 +193,75 @@ export function InventoryView({
 
   // Bulk-added from the master list and not yet ticked off (0129): live for sale, but kept out of
   // the working views until staff have checked them, so they cannot be missed.
+  // The category filter applies to every tab, counts included.
+  const categoryTree = useMemo(() => flattenTree(categories ?? []), [categories]);
+  const inCategory = useMemo(() => {
+    if (!products || !categoryId) return products;
+    const branch = branchIds(categories ?? [], categoryId);
+    return products.filter((p) => p.categoryId != null && branch.has(p.categoryId));
+  }, [products, categories, categoryId]);
   const live = useMemo(
-    () => products?.filter((p) => !isRetired(p) && !isUnreviewed(p)),
-    [products],
+    () => inCategory?.filter((p) => !isRetired(p) && !isUnreviewed(p)),
+    [inCategory],
   );
 
   const lowCount = live?.filter((p) => productIsLowStock(p)).length ?? 0;
   const outCount = live?.filter((p) => p.stockQty === 0).length ?? 0;
-  const retiredCount = products?.filter(isRetired).length ?? 0;
-  const unreviewedCount = products?.filter(isUnreviewed).length ?? 0;
+  const retiredCount = inCategory?.filter(isRetired).length ?? 0;
+  const unreviewedCount = inCategory?.filter(isUnreviewed).length ?? 0;
+  const searching = search.trim() !== '';
 
   const filtered = useMemo(() => {
-    if (!products || !live) return undefined;
+    if (!inCategory || !live) return undefined;
     if (filter === 'low') return live.filter((p) => productIsLowStock(p));
     if (filter === 'out') return live.filter((p) => p.stockQty === 0);
-    if (filter === 'retired') return products.filter(isRetired);
-    if (filter === 'unreviewed') return products.filter(isUnreviewed);
-    return live;
-  }, [products, live, filter]);
+    if (filter === 'retired') return inCategory.filter(isRetired);
+    if (filter === 'unreviewed') return inCategory.filter(isUnreviewed);
+    // A search under All covers Unreviewed too, so a product waiting there is never "missing".
+    return searching ? inCategory.filter((p) => !isRetired(p)) : live;
+  }, [inCategory, live, filter, searching]);
+
+  // Everything the Unreviewed tab shows, on every page of it — what "Select all" covers. Uses the
+  // table's own match so the two always agree.
+  const unreviewedShown = useMemo(() => {
+    if (filter !== 'unreviewed' || !filtered) return [];
+    const query = search.trim().toLowerCase();
+    return query ? filtered.filter((p) => rowMatchesSearch(p, query)) : filtered;
+  }, [filter, filtered, search]);
+  // Ticks only count while their product is on show, so nothing moves that staff cannot see.
+  const tickedShown = useMemo(
+    () => unreviewedShown.filter((p) => ticked.has(p.id)),
+    [unreviewedShown, ticked],
+  );
+  const allTicked = unreviewedShown.length > 0 && tickedShown.length === unreviewedShown.length;
 
   const columns = useMemo<ColumnDef<AdminProduct>[]>(
     () => [
+      ...(filter === 'unreviewed'
+        ? ([
+            {
+              id: 'tick',
+              header: '',
+              enableSorting: false,
+              cell: ({ row }) => (
+                <input
+                  type="checkbox"
+                  className="-ml-1 -mr-3 block size-4 cursor-pointer"
+                  checked={ticked.has(row.original.id)}
+                  onChange={() =>
+                    setTicked((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(row.original.id)) next.delete(row.original.id);
+                      else next.add(row.original.id);
+                      return next;
+                    })
+                  }
+                  aria-label={`Select ${row.original.name}`}
+                />
+              ),
+            },
+          ] satisfies ColumnDef<AdminProduct>[])
+        : []),
       {
         accessorKey: 'name',
         header: 'Product',
@@ -215,6 +280,11 @@ export function InventoryView({
                   {isRetired(p) ? (
                     <StatusChip tone="neutral" className="ml-1.5">
                       Retired
+                    </StatusChip>
+                  ) : null}
+                  {filter === 'all' && isUnreviewed(p) ? (
+                    <StatusChip tone="warning" className="ml-1.5">
+                      Unreviewed
                     </StatusChip>
                   ) : null}
                   {p.masterProductId == null ? (
@@ -439,7 +509,7 @@ export function InventoryView({
         },
       },
     ],
-    [adjustStock, enqueuePrint, hideCosts, markReviewed, restoreProduct],
+    [adjustStock, enqueuePrint, filter, hideCosts, markReviewed, restoreProduct, ticked],
   );
 
   return (
@@ -540,12 +610,15 @@ export function InventoryView({
         onRetry={() => refetch()}
         search={search}
         onSearchChange={setSearch}
+        globalFilterFn={rowMatchesSearch}
+        resetKey={`${filter}:${categoryId}`}
         searchPlaceholder="Search product, supplier, barcode…"
         pageSize={12}
         empty={{
-          title: filter === 'all' ? 'No products yet' : 'Nothing here',
-          description:
-            filter === 'all'
+          title: filter === 'all' && !categoryId ? 'No products yet' : 'Nothing here',
+          description: categoryId
+            ? 'Nothing in this category on this tab.'
+            : filter === 'all'
               ? 'Add the first product to stock the shop.'
               : filter === 'low'
                 ? 'Nothing is running low. Nice.'
@@ -556,41 +629,92 @@ export function InventoryView({
                     : 'Nothing has been retired.',
         }}
         toolbar={
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stock filter">
-            <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>
-              All {live ? `· ${live.length}` : ''}
-            </FilterChip>
-            <FilterChip
-              active={filter === 'low'}
-              onClick={() => setFilter('low')}
-              warn={lowCount > 0}
-            >
-              Low {lowCount > 0 ? `· ${lowCount}` : ''}
-            </FilterChip>
-            <FilterChip
-              active={filter === 'out'}
-              onClick={() => setFilter('out')}
-              warn={outCount > 0}
-            >
-              Out {outCount > 0 ? `· ${outCount}` : ''}
-            </FilterChip>
-            {/* Master-list products added several at a time wait here until ticked off (0129). */}
-            {unreviewedCount > 0 || filter === 'unreviewed' ? (
-              <FilterChip
-                active={filter === 'unreviewed'}
-                onClick={() => setFilter('unreviewed')}
-                warn={unreviewedCount > 0}
+          <>
+            <div className="w-56 max-w-full">
+              <Select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                aria-label="Filter by category"
+                className="h-9"
               >
-                Unreviewed {unreviewedCount > 0 ? `· ${unreviewedCount}` : ''}
+                <option value="">All categories</option>
+                {categoryTree.map(({ category, depth }) => (
+                  <option key={category.id} value={category.id}>
+                    {indentedLabel(category.label, depth)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stock filter">
+              <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>
+                All {live ? `· ${live.length}` : ''}
               </FilterChip>
-            ) : null}
-            {/* Only worth showing once something has actually been retired. */}
-            {retiredCount > 0 ? (
-              <FilterChip active={filter === 'retired'} onClick={() => setFilter('retired')}>
-                Retired · {retiredCount}
+              <FilterChip
+                active={filter === 'low'}
+                onClick={() => setFilter('low')}
+                warn={lowCount > 0}
+              >
+                Low {lowCount > 0 ? `· ${lowCount}` : ''}
               </FilterChip>
+              <FilterChip
+                active={filter === 'out'}
+                onClick={() => setFilter('out')}
+                warn={outCount > 0}
+              >
+                Out {outCount > 0 ? `· ${outCount}` : ''}
+              </FilterChip>
+              {/* Master-list products added several at a time wait here until ticked off (0129). */}
+              {unreviewedCount > 0 || filter === 'unreviewed' ? (
+                <FilterChip
+                  active={filter === 'unreviewed'}
+                  onClick={() => setFilter('unreviewed')}
+                  warn={unreviewedCount > 0}
+                >
+                  Unreviewed {unreviewedCount > 0 ? `· ${unreviewedCount}` : ''}
+                </FilterChip>
+              ) : null}
+              {/* Only worth showing once something has actually been retired. */}
+              {retiredCount > 0 || filter === 'retired' ? (
+                <FilterChip active={filter === 'retired'} onClick={() => setFilter('retired')}>
+                  Retired · {retiredCount}
+                </FilterChip>
+              ) : null}
+            </div>
+            {filter === 'unreviewed' && unreviewedShown.length > 0 ? (
+              <div className="flex basis-full flex-wrap items-center gap-3">
+                <label className="text-ink flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                  <input
+                    type="checkbox"
+                    className="size-4 cursor-pointer"
+                    checked={allTicked}
+                    ref={(el) => {
+                      if (el) el.indeterminate = !allTicked && tickedShown.length > 0;
+                    }}
+                    onChange={() =>
+                      setTicked(allTicked ? new Set() : new Set(unreviewedShown.map((p) => p.id)))
+                    }
+                  />
+                  Select all ({unreviewedShown.length})
+                </label>
+                <Button
+                  size="sm"
+                  disabled={tickedShown.length === 0 || markManyReviewed.isPending}
+                  onClick={() =>
+                    markManyReviewed.mutate(
+                      tickedShown.map((p) => p.id),
+                      { onSuccess: () => setTicked(new Set()) },
+                    )
+                  }
+                >
+                  {markManyReviewed.isPending
+                    ? 'Moving…'
+                    : tickedShown.length > 0
+                      ? `Move ${tickedShown.length} to Inventory`
+                      : 'Move to Inventory'}
+                </Button>
+              </div>
             ) : null}
-          </div>
+          </>
         }
         rowClassName={(p) =>
           p.stockQty === 0 ? 'bg-red-tint/30' : productIsLowStock(p) ? 'bg-warning/5' : undefined
@@ -605,6 +729,7 @@ export function InventoryView({
             // A copy has no supplier yet, which the API reports as "bought locally" — and that
             // would demand a signed buy-in form before this shop could even set its price. Open
             // it as a normal supplier-bought product; the form then asks for the supplier's name.
+            freshCopy.current = product.id;
             setEditing({ ...product, localBuying: false });
             setDialogOpen(true);
           }}
@@ -612,7 +737,21 @@ export function InventoryView({
       ) : null}
 
       {dialogOpen || dialogMounted ? (
-        <ProductDialog open={dialogOpen} onOpenChange={setDialogOpen} product={editing} />
+        <ProductDialog
+          open={dialogOpen}
+          onOpenChange={(open) => {
+            setDialogOpen(open);
+            if (open || !freshCopy.current) return;
+            discardCopy.mutate(freshCopy.current);
+            freshCopy.current = null;
+          }}
+          onSaved={() => {
+            if (!freshCopy.current) return;
+            markReviewed.mutate(freshCopy.current);
+            freshCopy.current = null;
+          }}
+          product={editing}
+        />
       ) : null}
 
       <ConfirmDialog

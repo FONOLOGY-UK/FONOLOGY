@@ -87,6 +87,7 @@ export interface AuthPrincipalRow {
   staff_is_active: boolean | null;
   staff_idle_lock_minutes: number | null;
   staff_pos_default_category_id: string | null;
+  staff_has_pin: boolean | null;
   /** The shop they work in; null for an owner who has none. */
   staff_shop_id: string | null;
   /** Their granted permissions — an empty array when they hold none. */
@@ -124,6 +125,7 @@ export async function findAuthPrincipal(
            st.role::text as staff_role, st.is_active as staff_is_active,
            st.idle_lock_minutes as staff_idle_lock_minutes, st.shop_id as staff_shop_id,
            st.pos_default_category_id as staff_pos_default_category_id,
+           (st.pin_hash is not null) as staff_has_pin,
            (select coalesce(array_agg(p.permission::text), '{}'::text[])
               from staff_permissions p where p.staff_id = st.id) as staff_permissions,
            ss.locked as staff_session_locked, ss.pos_only as staff_session_pos_only,

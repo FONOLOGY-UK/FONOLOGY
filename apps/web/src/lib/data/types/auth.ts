@@ -86,6 +86,11 @@ export const authUserSchema = z.object({
    */
   locked: z.boolean().optional().default(false),
   /**
+   * Staff who have never set a till PIN. The shells cover the screen until one is set, and the
+   * API refuses their writes until then (`blockWritesUntilPinSet`).
+   */
+  needsPin: z.boolean().optional().default(false),
+  /**
    * Change request item 4. True when this session was obtained by
    * PIN-switching at the till rather than a full sign-in. The API refuses
    * the whole admin surface for one of these whatever permissions the

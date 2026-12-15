@@ -173,7 +173,7 @@ export function StaffView() {
         <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
         <p>
           Adding someone creates their sign-in and shows a one-time temporary password. Each person
-          sets their own till PIN from Settings once they’ve signed in.
+          has to choose their own PIN the first time they sign in.
         </p>
       </div>
 

@@ -8,6 +8,7 @@ import {
   attachSession,
   blockLockedWrites,
   blockPosOnlySession,
+  blockWritesUntilPinSet,
   requireTrustedOrigin,
 } from './middleware/auth.js';
 import { wrapHandler } from './lib/router.js';
@@ -106,6 +107,8 @@ app.use(requireTrustedOrigin);
 app.use(wrapHandler(attachSession));
 // A locked till session may not write anything (except unlock / switch / lock / sign-out).
 app.use(blockLockedWrites);
+// Nor may a staff member who has not set their PIN yet (except setting it / sign-out).
+app.use(blockWritesUntilPinSet);
 
 // Nothing a signed-in person fetches is stored by a shared browser or proxy cache.
 app.use((req, res, next) => {

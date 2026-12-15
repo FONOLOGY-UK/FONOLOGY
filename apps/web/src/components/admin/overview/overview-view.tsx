@@ -3,7 +3,14 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AlertTriangle, ArrowRight, PackageOpen, Wrench } from 'lucide-react';
-import { useAdminProducts, useAnalytics, useJobs, useLowStockProducts } from '@/lib/data/hooks';
+import {
+  useAdminProducts,
+  useAnalytics,
+  useJobs,
+  useLowStockProducts,
+  useOrdersPage,
+  useUnshippedOrderCount,
+} from '@/lib/data/hooks';
 import { formatGBP, tenderLabel } from '@/lib/data/types';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -50,6 +57,14 @@ export function OverviewView() {
   const { data: jobs } = useJobs();
   const { data: products } = useAdminProducts();
   const { data: lowStockProducts } = useLowStockProducts();
+  const { data: unshippedOrders } = useUnshippedOrderCount();
+  const { data: rangeOrders } = useOrdersPage({
+    limit: 1,
+    offset: 0,
+    status: ['paid', 'ready', 'shipped', 'collected'],
+    from: range.query.from,
+    to: range.query.to,
+  });
 
   const summary = analytics.data;
   const isLoading = analytics.isPending;
@@ -115,7 +130,7 @@ export function OverviewView() {
       </div>
 
       {/* Headlines */}
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <StatTile
           label="Revenue"
           value={summary ? formatGBP(summary.revenue) : '—'}
@@ -139,6 +154,16 @@ export function OverviewView() {
           value={summary ? `${summary.sales}` : '—'}
           sub={summary ? `avg ${formatGBP(summary.avgSale)}` : undefined}
           isLoading={isLoading}
+        />
+        <StatTile
+          label="Online orders"
+          value={rangeOrders ? `${rangeOrders.total}` : '—'}
+          sub={
+            unshippedOrders === undefined
+              ? undefined
+              : `${unshippedOrders} waiting to ship or collect`
+          }
+          isLoading={!rangeOrders}
         />
       </div>
 

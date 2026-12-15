@@ -92,6 +92,26 @@ export function blockLockedWrites(req: Request, res: Response, next: NextFunctio
 }
 
 /**
+ * A staff member with no PIN yet must set one before doing anything else (client changes, Dec 2026).
+ * The web app shows a pop-up that cannot be dismissed; this is the same rule where it counts. Reads
+ * stay open so the page behind the pop-up can load.
+ */
+const PIN_SETUP_EXEMPT_WRITES = new Set([...LOCK_EXEMPT_WRITES, '/staff/pin']);
+
+export function blockWritesUntilPinSet(req: Request, res: Response, next: NextFunction) {
+  const write = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+  if (
+    write &&
+    req.user?.kind === 'staff' &&
+    req.user.needsPin &&
+    !PIN_SETUP_EXEMPT_WRITES.has(req.path)
+  ) {
+    return res.status(403).json({ error: 'Set your PIN first to continue.' });
+  }
+  next();
+}
+
+/**
  * Refuses the admin surface to a session obtained by PIN-switching at the
  * till. Change request item 4's security restriction.
  *
@@ -161,6 +181,7 @@ const POS_ONLY_ALLOWED_ADMIN_WRITES: RegExp[] = [
   /^\/products\/?$/,
   // The tick on an Unreviewed product (0129). The route still needs inventory.manage.
   /^\/products\/[0-9a-f-]{36}\/reviewed\/?$/,
+  /^\/products\/reviewed-many\/?$/,
   /^\/barcodes\/generate\/?$/,
   /^\/categories(\/[0-9a-f-]{36})?\/?$/,
   /^\/promotions\/bulk\/?$/,

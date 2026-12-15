@@ -235,6 +235,7 @@ export const dayReportPayloadSchema = z.object({
     })
     .optional(),
   /** The cash drawer so far today (client bug report item 5.2). Absent on older reports. */
+  onlineOrdersWaiting: z.number().int().optional(),
   cashDrawer: z
     .object({
       float: z.number().int(),

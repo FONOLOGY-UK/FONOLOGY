@@ -440,13 +440,13 @@ function PromotionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(620px,94vw)] max-w-none">
+      <DialogContent className="w-[min(620px,94vw)] max-w-none grid-cols-[minmax(0,1fr)]">
         <DialogHeader>
           <DialogTitle>{group ? 'Edit promotion' : 'New promotion'}</DialogTitle>
           <DialogDescription>A deal the counter can offer. Walk-in only.</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="grid gap-4">
+        <form onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <Field label="Name" htmlFor="promo-name" error={errors.name?.message}>
             <Input
               id="promo-name"

@@ -125,7 +125,7 @@ async function listApiPromotionGroups(shopId: string | null, req: Request) {
     .orderBy('created_at', 'desc')
     .execute()) as GroupRow[];
   const shops = await shopsFor(allRows.map((r) => r.id));
-  const reach = (id: string) => canRead(req, id) || canWrite(req, id);
+  const reach = (id: string) => canRead(req, id) || canWrite(req, id, true);
 
   const shopsByGroup = new Map<string, Set<string>>();
   for (const r of allRows) {
@@ -171,7 +171,7 @@ async function groupVisible(req: Request, groupId: string, write: boolean): Prom
   // An offer running in several shops: seen by anyone who can see one of them, but changed or
   // removed only by someone who can change every one.
   return write
-    ? rows.every((r) => canWrite(req, r.shop_id))
+    ? rows.every((r) => canWrite(req, r.shop_id, true))
     : rows.some((r) => canRead(req, r.shop_id));
 }
 
@@ -184,7 +184,7 @@ async function toApiPromotionGroup(groupId: string, req: Request) {
     .orderBy('created_at', 'asc')
     .execute()) as GroupRow[];
   const shops = await shopsFor(allRows.map((r) => r.id));
-  const reach = (id: string) => canRead(req, id) || canWrite(req, id);
+  const reach = (id: string) => canRead(req, id) || canWrite(req, id, true);
   const rows = allRows.filter((r) => (shops.get(r.id) ?? []).some(reach));
   const head = rows[0];
   if (!head) return null;

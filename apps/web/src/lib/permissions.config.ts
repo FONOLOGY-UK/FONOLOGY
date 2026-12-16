@@ -60,6 +60,50 @@ const MANAGEMENT_PERMISSIONS: Permission[] = [
   'reviews.manage',
 ];
 
+/**
+ * The Staff page's tick boxes: every permission, in plain words. `till` ones work in a PIN-unlocked
+ * till session; `dashboard` ones need an email-and-password sign-in (the API refuses them under a PIN).
+ */
+export const PERMISSION_GROUPS: {
+  id: 'till' | 'dashboard';
+  heading: string;
+  items: { permission: Permission; label: string; hint?: string }[];
+}[] = [
+  {
+    id: 'till',
+    heading: 'At the till',
+    items: [
+      { permission: 'pos.operate', label: 'Use the till' },
+      { permission: 'jobs.manage', label: 'Repair jobs' },
+      { permission: 'inventory.manage', label: 'Products, stock and categories' },
+      { permission: 'promotions.manage', label: 'Promotions' },
+      { permission: 'returns.manage', label: 'Returns and refunds' },
+      {
+        permission: 'returns.override',
+        label: 'Approve refund and payout exceptions',
+        hint: 'Late returns, a different payment method, or more cash than the drawer holds.',
+      },
+      { permission: 'tradein.manage', label: 'Buy in devices' },
+      { permission: 'cash.manage', label: 'Cash drawer and day close' },
+      { permission: 'sales.today', label: 'Today’s sales total' },
+      { permission: 'labels.manage', label: 'Labels' },
+      { permission: 'costs.view', label: 'Cost prices and missing costs' },
+    ],
+  },
+  {
+    id: 'dashboard',
+    heading: 'Dashboard (email and password sign-in only)',
+    items: [
+      { permission: 'analytics.view', label: 'Sales figures and overview' },
+      { permission: 'reports.view', label: 'Reports, logs and past cash' },
+      { permission: 'payments.view', label: 'Payments list' },
+      { permission: 'reviews.manage', label: 'Website reviews' },
+      { permission: 'settings.manage', label: 'Shop settings and printers' },
+      { permission: 'staff.manage', label: 'Add and edit staff' },
+    ],
+  },
+];
+
 export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
   owner: MANAGEMENT_PERMISSIONS,
   employee: EMPLOYEE_PERMISSIONS,

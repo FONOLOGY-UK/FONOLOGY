@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useCreateStaff, useSession, useShops, useStaff, useUpdateStaff } from '@/lib/data/hooks';
+import { PERMISSION_GROUPS } from '@/lib/permissions.config';
 import { useShopSelection } from '@/lib/stores/shop.store';
 import type { Staff, StaffRole } from '@/lib/data/types';
 import { staffRoleLabel } from '@/lib/data/types';
@@ -244,6 +245,16 @@ function StaffDialog({
     (session?.kind === 'staff' ? session.shopId : null) ??
     '';
   const pending = createStaff.isPending || updateStaff.isPending;
+  // Only an admin decides what someone can do, and never for their own account (the API's rule too).
+  const canSetPermissions =
+    isOwner && !!member && !!member.permissions && session?.id !== member.id;
+  const [granted, setGranted] = useState<Set<string>>(() => new Set(member?.permissions ?? []));
+  const toggleGranted = (permission: string) =>
+    setGranted((current) => {
+      const next = new Set(current);
+      if (!next.delete(permission)) next.add(permission);
+      return next;
+    });
 
   // Round 4 #BUG-12: set only when a create response actually carries a
   // server-generated password (never for one the admin typed themselves —
@@ -290,6 +301,7 @@ function StaffDialog({
             ...input,
             role: input.role as StaffRole,
             ...(isOwner ? { shopId: shopId || null } : {}),
+            ...(canSetPermissions ? { permissions: [...granted] } : {}),
           },
         },
         { onSuccess: () => onOpenChange(false) },
@@ -444,6 +456,39 @@ function StaffDialog({
             <input type="checkbox" className="accent-[var(--red)]" {...register('active')} />
             Active
           </label>
+          {canSetPermissions ? (
+            <fieldset className="border-line grid gap-3 border-t pt-4">
+              <legend className="sr-only">What they can do</legend>
+              <p className="text-sm font-semibold" aria-hidden="true">
+                What they can do
+              </p>
+              {PERMISSION_GROUPS.map((group) => (
+                <div key={group.id} className="grid gap-2">
+                  <p className="text-muted text-xs font-semibold">{group.heading}</p>
+                  {group.items.map(({ permission, label, hint }) => (
+                    <label key={permission} className="flex items-start gap-2.5 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 accent-[var(--red)]"
+                        checked={granted.has(permission)}
+                        onChange={() => toggleGranted(permission)}
+                      />
+                      <span>
+                        {label}
+                        {hint ? <span className="text-muted block text-xs">{hint}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </fieldset>
+          ) : null}
+          {isOwner && !member ? (
+            <p className="text-muted text-xs">
+              New staff start without promotions or refunds. Once added, edit them to choose what
+              they can do.
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button
               type="button"

@@ -41,6 +41,8 @@ export const staffInputSchema = z.object({
   phone: ukPhoneSchema,
   email: emailSchema,
   active: z.boolean(),
+  /** Edit-only, admin-only: the person's complete new permission set. Omitted = left as it is. */
+  permissions: z.array(z.string()).optional(),
   /**
    * Round 4 #BUG-12: optional on purpose, create-only. The API already
    * accepted this and auto-generated one when it was missing — it just had
@@ -59,21 +61,23 @@ export type StaffInput = z.infer<typeof staffInputSchema>;
  * /admin/cash. `phone` is nullable on the way out (real rows have none),
  * required on the way in.
  */
-export const staffSchema = staffInputSchema.omit({ phone: true, password: true }).extend({
-  id: idSchema,
-  phone: z.string().nullable(),
-  startedAt: isoDateSchema,
-  /** The real per-person grant set. Absent on older API builds. */
-  permissions: z.array(z.string()).optional(),
-  createdAt: isoDateTimeSchema.optional(),
-  /**
-   * Round 4 #BUG-12: present ONLY in the response to the create call that
-   * generated it, and only when the caller didn't supply their own
-   * password — same "shown once, never logged" shape as B5's sell-request
-   * acceptance token. Never present on a list read; there's nothing to
-   * strip if a caller forgets to clear it, because the server only ever
-   * sends it the one time.
-   */
-  temporaryPassword: z.string().optional(),
-});
+export const staffSchema = staffInputSchema
+  .omit({ phone: true, password: true, permissions: true })
+  .extend({
+    id: idSchema,
+    phone: z.string().nullable(),
+    startedAt: isoDateSchema,
+    /** The real per-person grant set. Absent on older API builds. */
+    permissions: z.array(z.string()).optional(),
+    createdAt: isoDateTimeSchema.optional(),
+    /**
+     * Round 4 #BUG-12: present ONLY in the response to the create call that
+     * generated it, and only when the caller didn't supply their own
+     * password — same "shown once, never logged" shape as B5's sell-request
+     * acceptance token. Never present on a list read; there's nothing to
+     * strip if a caller forgets to clear it, because the server only ever
+     * sends it the one time.
+     */
+    temporaryPassword: z.string().optional(),
+  });
 export type Staff = z.infer<typeof staffSchema>;

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { attempt, db, sql } from '../../lib/db.js';
+import { attempt, db, rpc, sql } from '../../lib/db.js';
 import { isUuid } from '../../lib/uuid.js';
 import { hashPassword } from '../../lib/password.js';
 import { normaliseEmail } from '../../lib/accounts.js';
@@ -53,7 +53,7 @@ router.get('/staff', requireStaff, requirePermission('staff.manage'), async (req
   return res.json(await Promise.all(data.map(toApiStaff)));
 });
 
-/** Creates the sign-in account (user_accounts) AND the staff row, in one transaction. The role sets the DEFAULT template (apply_default_permissions trigger) — per-person changes have no endpoint or screen yet (replace_staff_permissions() in 0077 is the DB side). */
+/** Creates the sign-in account (user_accounts) AND the staff row, in one transaction. The role sets the DEFAULT template (apply_default_permissions trigger) — an admin then changes one person's set with PUT /staff/:id. */
 router.post('/staff', requireStaff, requirePermission('staff.manage'), async (req, res) => {
   const parsed = staffCreateBodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
@@ -252,6 +252,17 @@ router.put('/staff/:id', requireStaff, requirePermission('staff.manage'), async 
       return res.status(403).json({ error: "Only the owner can change someone's role or shop." });
     }
   }
+  // Handing out permissions is the admin's alone: staff.manage must not be a way to give yourself
+  // (or a colleague) refunds. Nobody edits their own set, so the admin making the change always
+  // keeps staff.manage and the shop cannot be locked out this way.
+  if (body.permissions !== undefined) {
+    if (req.user!.staffRole !== 'owner') {
+      return res.status(403).json({ error: 'Only an admin can change what someone can do.' });
+    }
+    if (req.params.id === req.user!.id) {
+      return res.status(403).json({ error: 'You can’t change your own permissions.' });
+    }
+  }
   if (body.shopId !== undefined) {
     if (body.shopId) {
       const shop = await db
@@ -275,19 +286,33 @@ router.put('/staff/:id', requireStaff, requirePermission('staff.manage'), async 
     }
   }
 
+  // One transaction, so a failed permission change never leaves half an edit saved.
   const { data: row, error } = await attempt(() =>
-    Object.keys(patch).length === 0
-      ? db
-          .selectFrom('staff')
-          .selectAll()
-          .where('id', '=', req.params.id ?? '')
-          .executeTakeFirst()
-      : db
-          .updateTable('staff')
-          .set(patch)
-          .where('id', '=', req.params.id ?? '')
-          .returningAll()
-          .executeTakeFirst(),
+    db.transaction().execute(async (trx) => {
+      if (body.permissions !== undefined) {
+        await rpc(
+          'replace_staff_permissions',
+          {
+            p_staff_id: req.params.id!,
+            p_permissions: body.permissions,
+            p_granted_by: req.user!.id,
+          },
+          { executor: trx },
+        );
+      }
+      return Object.keys(patch).length === 0
+        ? trx
+            .selectFrom('staff')
+            .selectAll()
+            .where('id', '=', req.params.id ?? '')
+            .executeTakeFirst()
+        : trx
+            .updateTable('staff')
+            .set(patch)
+            .where('id', '=', req.params.id ?? '')
+            .returningAll()
+            .executeTakeFirst();
+    }),
   );
   if (error) return res.status(400).json({ error: error.message });
   if (!row) return res.status(404).json({ error: 'Staff member not found.' });

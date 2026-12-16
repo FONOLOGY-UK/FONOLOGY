@@ -109,10 +109,11 @@ router.get('/master', requireStaff, requirePermission('inventory.manage'), async
 });
 
 /**
- * Copy the master product into the shop, then start its cost (and each variation's cost) at what
- * the FIRST shop to stock it paid, so the edit pop-up opens with a real figure instead of 0.
- * It is only a starting point the staff member can change; the database function leaves cost at
- * zero on purpose, so this sets it afterwards inside the same transaction. Stock stays 0.
+ * Copy the master product into the shop, then fill in what the database function leaves blank, in
+ * the same transaction: cost from the FIRST shop to stock it, the supplier from the first shop that
+ * has one, and the extra barcodes (0122) every other shop holds for it. All of it is a starting
+ * point staff can change in the edit pop-up. Stock stays 0, and an IMEI or a signed buy-in form is
+ * never copied: those belong to one physical item.
  */
 async function copyMasterWithCost(
   trx: Parameters<Parameters<typeof withActor>[1]>[0],
@@ -140,6 +141,45 @@ async function copyMasterWithCost(
        and sv.product_id = (select id from products
                              where master_product_id = ${masterId}::uuid and id <> ${productId}::uuid
                              order by created_at limit 1)
+  `.execute(trx);
+  await sql`
+    update products n set supplier_id = src.supplier_id
+      from (select supplier_id from products
+             where master_product_id = ${masterId}::uuid and id <> ${productId}::uuid
+               and supplier_id is not null
+             order by created_at limit 1) src
+     where n.id = ${productId}::uuid and n.supplier_id is null
+  `.execute(trx);
+  // The function copies a variation's supplier from one shop only; fall back to any other's.
+  await sql`
+    update product_variants nv set supplier_id = src.supplier_id
+      from (select distinct on (sv.options) sv.options, sv.supplier_id
+              from product_variants sv join products p on p.id = sv.product_id
+             where p.master_product_id = ${masterId}::uuid and p.id <> ${productId}::uuid
+               and sv.removed_at is null and sv.supplier_id is not null
+             order by sv.options, p.created_at) src
+     where nv.product_id = ${productId}::uuid and nv.removed_at is null
+       and nv.supplier_id is null and nv.options = src.options
+  `.execute(trx);
+  // A barcode this shop already uses for anything is left out: one barcode, one thing, per shop.
+  await sql`
+    insert into product_barcodes (shop_id, product_id, variant_id, barcode)
+    select distinct on (x.barcode) ${shopId}::uuid, ${productId}::uuid, nv.id, x.barcode
+      from product_barcodes x
+      join products p on p.id = x.product_id
+      left join product_variants sv on sv.id = x.variant_id
+      left join product_variants nv
+             on nv.product_id = ${productId}::uuid and nv.removed_at is null
+            and nv.options = sv.options
+     where p.master_product_id = ${masterId}::uuid and p.id <> ${productId}::uuid
+       and (x.variant_id is null or nv.id is not null)
+       and not exists (select 1 from products b
+                        where b.shop_id = ${shopId}::uuid and b.barcode = x.barcode)
+       and not exists (select 1 from product_variants b
+                        where b.shop_id = ${shopId}::uuid and b.barcode = x.barcode
+                          and b.removed_at is null)
+     order by x.barcode, p.created_at
+    on conflict (shop_id, barcode) do nothing
   `.execute(trx);
   return productId;
 }

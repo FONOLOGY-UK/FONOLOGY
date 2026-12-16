@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { paginationFields } from './lib/pagination.js';
+import { PERMISSIONS } from './lib/permissions.js';
 
 /**
  * Request-body validation. Mirrors apps/web/src/lib/data/types/auth.ts
@@ -1181,6 +1182,8 @@ export const staffCreateBodySchema = z.object({
 });
 
 export const staffUpdateBodySchema = z.object({
+  /** Exactly what this person may do from now on. Only an admin may send it, never for themselves. */
+  permissions: z.array(z.enum(PERMISSIONS)).optional(),
   name: z.string().trim().min(2).optional(),
   role: z.enum(['owner', 'employee']).optional(),
   /** Reassigning moves the person only: jobs and sales stay with the shop that took them. */

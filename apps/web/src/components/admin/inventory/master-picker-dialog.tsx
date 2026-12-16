@@ -115,8 +115,8 @@ export function MasterPickerDialog({
           <DialogTitle>Add from the master list</DialogTitle>
           <DialogDescription>
             Products other shops already stock. Adding one opens it with no stock, so you can set
-            your own price and count. It is only added when you press Save. Cost starts at what the
-            first shop paid.
+            your own price and count. It is only added when you press Save. Cost and supplier start
+            as the first shop has them.
           </DialogDescription>
         </DialogHeader>
 

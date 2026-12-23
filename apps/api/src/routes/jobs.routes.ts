@@ -723,6 +723,33 @@ jobsRouter.get('/:id/parts', requireStaff, requirePermission('jobs.manage'), asy
 });
 
 /**
+ * Takes a part off an open job: remove_job_part() (0131) puts the stock back where it came from, keeps a
+ * record of who removed it and deletes the row, in one step. `stockReturned` can be less than the
+ * quantity when a refund already restocked it or its variation is gone — the screen says so.
+ */
+jobsRouter.delete(
+  '/:id/parts/:partId',
+  requireStaff,
+  requirePermission('jobs.manage'),
+  async (req, res) => {
+    const jobId = req.params.id ?? '';
+    const partId = req.params.partId ?? '';
+    if (!isUuid(jobId) || !isUuid(partId)) {
+      return res.status(404).json({ error: 'Part not found.' });
+    }
+    const { data: stockReturned, error } = await attempt(() =>
+      rpc<number>('remove_job_part', {
+        p_job_id: jobId,
+        p_part_id: partId,
+        p_staff_id: req.user!.id,
+      }),
+    );
+    if (error) return res.status(409).json({ error: error.message });
+    return res.json({ stockReturned });
+  },
+);
+
+/**
  * record_job_payment() enforces the deposit-not-over-price cap itself
  * (raises when cumulative payments would exceed the job's price) — surfaced
  * cleanly here, never re-derived, for every tender without exception.

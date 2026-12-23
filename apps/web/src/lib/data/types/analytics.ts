@@ -85,7 +85,42 @@ export const analyticsSummarySchema = z.object({
 
   series: z.array(revenuePointSchema),
   byCategory: z.array(categoryRevenueSchema),
+  /** Repair income over the range, net of repair refunds; `jobs` = repairs that took a payment. */
+  repairs: z.object({ revenue: moneySchema, jobs: z.number().int() }),
   busiest: z.array(busyCellSchema),
   byTender: z.array(tenderTotalSchema),
 });
 export type AnalyticsSummary = z.infer<typeof analyticsSummarySchema>;
+
+/**
+ * `GET /reports/sold-items` — what sold in the range. `orders` and `repairs` are filled for a
+ * single day only; a longer range reads `items`. itemsTotal + otherTotal = shopTotal, the
+ * Overview's shop income.
+ */
+export const soldItemsSchema = z.object({
+  range: analyticsQuerySchema,
+  items: z.array(z.object({ name: z.string(), units: z.number().int(), value: moneySchema })),
+  units: z.number().int(),
+  itemsTotal: moneySchema,
+  otherTotal: moneySchema,
+  shopTotal: moneySchema,
+  repairTotal: moneySchema,
+  repairJobs: z.number().int(),
+  orders: z
+    .array(
+      z.object({
+        id: z.string(),
+        at: z.string(),
+        kind: z.enum(['sale', 'online', 'return']),
+        reference: z.string(),
+        items: z.array(z.object({ name: z.string(), quantity: z.number().int() })),
+        units: z.number().int(),
+        total: moneySchema,
+      }),
+    )
+    .nullable(),
+  repairs: z
+    .array(z.object({ id: z.string(), at: z.string(), reference: z.string(), amount: moneySchema }))
+    .nullable(),
+});
+export type SoldItems = z.infer<typeof soldItemsSchema>;

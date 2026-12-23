@@ -19,6 +19,7 @@ import type {
   AdminProduct,
   AnalyticsQuery,
   AnalyticsSummary,
+  SoldItems,
   AuthUser,
   SwitchableStaff,
   CustomerAddress,
@@ -31,6 +32,7 @@ import type {
   CategoryInput,
   DayClose,
   DayCloseInput,
+  CardMachinesToday,
   PettyCash,
   Category,
   DeliveryQuote,
@@ -46,6 +48,7 @@ import type {
   JobPage,
   JobPart,
   JobPartInput,
+  JobPartRemoval,
   JobPaymentInput,
   JobPaymentRecord,
   JobQuery,
@@ -320,6 +323,8 @@ export interface DataAdapter {
   // ---- Analytics -----------------------------------------------------------
   /** Aggregated business summary for an inclusive date range. */
   getAnalytics(query: AnalyticsQuery): Promise<AnalyticsSummary>;
+  /** What sold in the range: order by order for one day, item by item for longer. */
+  getSoldItems(query: AnalyticsQuery): Promise<SoldItems>;
 
   // ---- Jobs (bench pipeline) ----------------------------------------------
   listJobs(): Promise<Job[]>;
@@ -403,6 +408,8 @@ export interface DataAdapter {
    * it is not a note on a job, it is a stock movement.
    */
   addJobPart(id: Id, input: JobPartInput): Promise<JobPart>;
+  /** Takes a part off an open job and puts its stock back. */
+  removeJobPart(id: Id, partId: Id): Promise<JobPartRemoval>;
   /**
    * Records money against a job. The server caps the total at the job's price
    * — every tender, cash included — and derives `paymentStatus` from what it
@@ -636,6 +643,8 @@ export interface DataAdapter {
   createDayClose(input: DayCloseInput): Promise<DayClose>;
   /** Today's petty cash for the caller's shop (0121). */
   getPettyCash(): Promise<PettyCash>;
+  /** What each of the shop's card machines should show today (0132). Card figures only. */
+  getCardMachinesToday(): Promise<CardMachinesToday>;
   listRefunds(): Promise<Refund[]>;
   /**
    * Record a return. Throws if a supplied reference is unknown, if the amount

@@ -1,3 +1,6 @@
+import type { Insertable } from 'kysely';
+import type { DayCloseCardMachines } from '../../db/types.js';
+
 import { attempt, db } from '../../lib/db.js';
 import { requireStaff, requirePermission } from '../../middleware/auth.js';
 import { dayCloseBodySchema } from '../../schemas.js';
@@ -7,6 +10,8 @@ import { readShop, writeShop } from '../../lib/shopScope.js';
 import { optionalPaging, pageWithTotals, UNPAGED_LIST_CAP } from '../../lib/pagination.js';
 import { pettyCashDay } from '../../lib/pettyCash.js';
 import { computeExpectedCash } from '../../lib/cashDrawer.js';
+import { cardMachineName, cardMachinesDay, storedCardMachines } from '../../lib/cardMachines.js';
+import { formatPence } from '../../lib/money.js';
 
 export const posDayCloseRouter = createRouter();
 const router = posDayCloseRouter;
@@ -52,6 +57,52 @@ router.post('/day-close', requireStaff, requirePermission('cash.manage'), async 
 
   const today = await shopDayNow();
 
+  // Checked first so a day somebody else just closed says so, rather than failing on the card figures.
+  const already = await db
+    .selectFrom('day_close')
+    .select('id')
+    .where('shop_id', '=', shopId)
+    .where('trading_day', '=', today)
+    .executeTakeFirst();
+  if (already) {
+    return res.status(409).json({ error: 'This trading day has already been closed.' });
+  }
+
+  // Card machines (0132). Every machine the shop has must be answered for, against a figure worked out
+  // here and not taken from the form.
+  const cardRows: Omit<Insertable<DayCloseCardMachines>, 'day_close_id'>[] = [];
+  for (const machine of await cardMachinesDay(shopId, today)) {
+    const name = cardMachineName(machine);
+    const typed = body.cardMachines?.find((m) => m.tender === machine.tender);
+    if (!typed) {
+      return res.status(400).json({
+        error: `Enter what ${name} says. If you can’t see a box for it, refresh the page.`,
+      });
+    }
+    if (typed.expectedAmount !== machine.expected) {
+      return res.status(409).json({
+        error: `The card takings changed while you were counting. ${name} should now show ${formatPence(machine.expected)}, not ${formatPence(typed.expectedAmount)}. Check the machine again.`,
+      });
+    }
+    const reason = typed.reason ?? '';
+    if (typed.countedAmount !== machine.expected && reason.length < 2) {
+      return res.status(400).json({
+        error: `${name} doesn’t match what we expected. Give a reason for the difference.`,
+      });
+    }
+    cardRows.push({
+      tender: machine.tender,
+      machine_label: machine.label,
+      sales: machine.sales,
+      repairs: machine.repairs,
+      refunds: machine.refunds,
+      expected: machine.expected,
+      counted: typed.countedAmount,
+      // Nothing to explain when it matches, whatever was left in the box.
+      reason: typed.countedAmount === machine.expected ? null : reason,
+    });
+  }
+
   const expected = await computeExpectedCash(today, shopId);
 
   // Petty cash is counted on its own, from the cut-over day on (client changes Oct 2026 #7, 0121).
@@ -70,30 +121,38 @@ router.post('/day-close', requireStaff, requirePermission('cash.manage'), async 
         }
       : {};
 
+  // The close and its card machine rows are saved together or not at all.
   const { data: row, error } = await attempt(() =>
-    db
-      .insertInto('day_close')
-      .values({
-        trading_day: today,
-        shop_id: shopId,
-        expected_amount: expected.total,
-        counted_amount: body.countedAmount,
-        note: body.note ?? null,
-        staff_id: req.user!.id,
-        // Snapshot of how expected.total was reached, stored alongside it
-        // (0024, extended to seven terms by 0031). The DB checks these sum
-        // back to expected_amount.
-        float_open: expected.breakdown.floatOpen,
-        petty_in: expected.breakdown.pettyIn,
-        petty_out: expected.breakdown.pettyOut,
-        cash_sales: expected.breakdown.cashSales,
-        cash_repairs: expected.breakdown.cashRepairs,
-        cash_refunds: expected.breakdown.cashRefunds,
-        cash_payouts: expected.breakdown.cashPayouts,
-        ...pettyColumns,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow(),
+    db.transaction().execute(async (trx) => {
+      const close = await trx
+        .insertInto('day_close')
+        .values({
+          trading_day: today,
+          shop_id: shopId,
+          expected_amount: expected.total,
+          counted_amount: body.countedAmount,
+          note: body.note ?? null,
+          staff_id: req.user!.id,
+          // Snapshot of how expected.total was reached, stored alongside it
+          // (0024, extended to seven terms by 0031). The DB checks these sum
+          // back to expected_amount.
+          float_open: expected.breakdown.floatOpen,
+          petty_in: expected.breakdown.pettyIn,
+          petty_out: expected.breakdown.pettyOut,
+          cash_sales: expected.breakdown.cashSales,
+          cash_repairs: expected.breakdown.cashRepairs,
+          cash_refunds: expected.breakdown.cashRefunds,
+          cash_payouts: expected.breakdown.cashPayouts,
+          ...pettyColumns,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      await trx
+        .insertInto('day_close_card_machines')
+        .values(cardRows.map((m) => ({ ...m, day_close_id: close.id })))
+        .execute();
+      return close;
+    }),
   );
 
   if (error) {
@@ -115,7 +174,19 @@ router.post('/day-close', requireStaff, requirePermission('cash.manage'), async 
     at: row.created_at,
     breakdown: expected.breakdown,
     pettyCash: toApiPettyCash(row),
+    cardMachines: (await storedCardMachines([row.id])).get(row.id) ?? null,
   });
+});
+
+/**
+ * What each card machine should show for today, for the End of Day form. Card figures only: the cash
+ * and petty cash counts stay blind, so nothing about them may ever be added to this response.
+ */
+router.get('/card-machines', requireStaff, requirePermission('cash.manage'), async (req, res) => {
+  const shopId = readShop(req);
+  if (!shopId) return res.status(400).json({ error: 'Choose a shop to see its card machines.' });
+  const today = await shopDayNow();
+  return res.json({ date: today, machines: await cardMachinesDay(shopId, today) });
 });
 
 /** The petty cash count stored with a close (0121), or null for a close before the cut-over. */
@@ -170,6 +241,7 @@ router.get('/day-close', requireStaff, requirePermission('cash.manage'), async (
     .limit(paging ? paging.limit : UNPAGED_LIST_CAP)
     .offset(paging?.offset ?? 0)
     .execute();
+  const cards = await storedCardMachines(rows.map((row) => row.id));
   const shaped = rows.map((row) => ({
     id: row.id,
     date: row.trading_day,
@@ -182,6 +254,8 @@ router.get('/day-close', requireStaff, requirePermission('cash.manage'), async (
     at: row.created_at,
     breakdown: toApiBreakdown(row),
     pettyCash: toApiPettyCash(row),
+    // Null, not zero, for a close made before 0132.
+    cardMachines: cards.get(row.id) ?? null,
   }));
   if (!paging) return res.json(shaped);
 

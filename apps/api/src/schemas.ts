@@ -475,6 +475,27 @@ export const dayCloseBodySchema = z.object({
     .nonnegative('Counted petty cash cannot be negative.')
     .max(100_000_000, 'That amount is too large.')
     .optional(),
+  /**
+   * What each card machine's own end-of-day report says (0132). `expectedAmount` is only the figure the
+   * form was showing: the server works it out again and refuses the close if the two differ, so a sale
+   * made mid-count is noticed. Optional here so a tab left open from before gets a clear message.
+   */
+  cardMachines: z
+    .array(
+      z.object({
+        tender: z.enum(['pos1', 'pos2']),
+        expectedAmount: z.number().int(),
+        // A machine's day can be below zero (only a refund of an earlier sale), so not `nonnegative`.
+        countedAmount: z
+          .number()
+          .int()
+          .min(-100_000_000, 'That amount is too large.')
+          .max(100_000_000, 'That amount is too large.'),
+        reason: z.string().trim().max(500, 'Keep the reason under 500 characters.').optional(),
+      }),
+    )
+    .max(2)
+    .optional(),
   note: z.string().trim().optional(),
 });
 

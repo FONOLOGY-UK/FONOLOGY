@@ -51,6 +51,7 @@ export {
   useChangeJobStatus,
   useJobParts,
   useAddJobPart,
+  useRemoveJobPart,
   useJobOutstanding,
 } from './use-jobs';
 export {
@@ -88,12 +89,14 @@ export {
 } from './use-inventory';
 export {
   useAnalytics,
+  useSoldItems,
   useTransactions,
   useCashEntries,
   useCreateCashEntry,
   useShopDay,
   useCreateDayClose,
   usePettyCash,
+  useCardMachinesToday,
   useScheduledPettyCash,
   useSchedulePettyCash,
   useCancelScheduledPettyCash,

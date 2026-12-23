@@ -202,6 +202,20 @@ export const dayCloseInputSchema = z.object({
   countedAmount: moneySchema.nonnegative('Counted cash cannot be negative'),
   /** The petty cash tin, counted on its own (0121). Required once petty cash is separate. */
   pettyCountedAmount: moneySchema.nonnegative('Counted petty cash cannot be negative').optional(),
+  /**
+   * One per card machine the shop has (0132). `expectedAmount` is the figure that was on screen, sent
+   * so the server can refuse the close if a sale has moved it since; the server never stores it.
+   */
+  cardMachines: z
+    .array(
+      z.object({
+        tender: z.enum(['pos1', 'pos2']),
+        expectedAmount: moneySchema,
+        countedAmount: moneySchema,
+        reason: z.string().trim().max(500).optional(),
+      }),
+    )
+    .optional(),
   note: z.string().trim().max(500).optional(),
 });
 export type DayCloseInput = z.infer<typeof dayCloseInputSchema>;
@@ -217,6 +231,39 @@ export const dayClosePettyCashSchema = z.object({
   variance: moneySchema,
 });
 export type DayClosePettyCash = z.infer<typeof dayClosePettyCashSchema>;
+
+/** What one card machine should show for a day: sales plus repairs, less refunds. Server-computed. */
+export const cardMachineDaySchema = z.object({
+  tender: z.enum(['pos1', 'pos2']),
+  label: z.string().nullable(),
+  sales: moneySchema,
+  repairs: moneySchema,
+  refunds: moneySchema,
+  /** Can be negative: only a refund of an earlier day's sale went through it. */
+  expected: moneySchema,
+});
+export type CardMachineDay = z.infer<typeof cardMachineDaySchema>;
+
+export const cardMachinesTodaySchema = z.object({
+  date: isoDateSchema,
+  machines: z.array(cardMachineDaySchema),
+});
+export type CardMachinesToday = z.infer<typeof cardMachinesTodaySchema>;
+
+/** The same, as stored with a close (0132), with what the machine said. */
+export const dayCloseCardMachineSchema = cardMachineDaySchema.extend({
+  counted: moneySchema,
+  /** counted − expected. */
+  variance: moneySchema,
+  reason: z.string().nullable(),
+});
+export type DayCloseCardMachine = z.infer<typeof dayCloseCardMachineSchema>;
+
+/** "Card Machine 1 (Shift4)". */
+export function cardMachineName(machine: Pick<CardMachineDay, 'tender' | 'label'>): string {
+  const name = machine.tender === 'pos1' ? 'Card Machine 1' : 'Card Machine 2';
+  return machine.label ? `${name} (${machine.label})` : name;
+}
 
 export const dayCloseSchema = z.object({
   id: idSchema,
@@ -237,6 +284,8 @@ export const dayCloseSchema = z.object({
   breakdown: dayCloseBreakdownSchema.nullable(),
   /** The petty cash count, apart from the drawer (0121). Null on a close before the cut-over. */
   pettyCash: dayClosePettyCashSchema.nullable().optional(),
+  /** Each card machine's count (0132). Null on a close made before it was recorded. */
+  cardMachines: z.array(dayCloseCardMachineSchema).nullable().optional(),
 });
 export type DayClose = z.infer<typeof dayCloseSchema>;
 

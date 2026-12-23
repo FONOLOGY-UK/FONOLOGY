@@ -248,6 +248,20 @@ export const dayReportPayloadSchema = z.object({
       counted: z.number().int().nullable(),
     })
     .optional(),
+  /** Each card machine the shop has (0132). Absent on older reports. */
+  cardMachines: z
+    .array(
+      z.object({
+        name: z.string(),
+        sales: z.number().int(),
+        repairs: z.number().int(),
+        refunds: z.number().int(),
+        expected: z.number().int(),
+        counted: z.number().int().nullable().default(null),
+        reason: z.string().nullable().default(null),
+      }),
+    )
+    .optional(),
 });
 
 export const printJobSchema = z.object({

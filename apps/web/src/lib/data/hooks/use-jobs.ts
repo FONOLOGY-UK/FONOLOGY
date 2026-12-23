@@ -2,7 +2,15 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataAdapter } from '../adapters';
-import type { Id, JobInput, JobPartInput, JobQuery, JobStatusChange, Tender } from '../types';
+import type {
+  Id,
+  JobInput,
+  JobPart,
+  JobPartInput,
+  JobQuery,
+  JobStatusChange,
+  Tender,
+} from '../types';
 import { formatGBP, tenderLabel } from '../types';
 import { toast } from '@/lib/stores/toast.store';
 import { queryKeys } from './query-keys';
@@ -115,5 +123,31 @@ export function useAddJobPart(jobId: Id | null) {
       toast('Part fitted — stock adjusted');
     },
     onError: (error) => toast(error.message || 'Could not add that part.'),
+  });
+}
+
+/**
+ * Taking a part off again. Refetches on failure too: the usual refusal is that someone else has just
+ * removed it, and the list on screen is then the thing that is wrong.
+ */
+export function useRemoveJobPart(jobId: Id | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (part: JobPart) => dataAdapter.removeJobPart(jobId!, part.id),
+    onSuccess: ({ stockReturned }, part) => {
+      if (!part.productId) toast('Part removed');
+      else if (stockReturned === part.quantity) toast('Part removed — back in stock');
+      else
+        toast(
+          `Part removed. ${stockReturned} of ${part.quantity} went back to stock: a refund already returned it, or its variation has changed. Check the shelf count.`,
+        );
+    },
+    onError: (error) => toast(error.message || 'Could not remove that part.'),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.jobs.parts(jobId ?? '') });
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminProducts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.pendingCostLines });
+    },
   });
 }

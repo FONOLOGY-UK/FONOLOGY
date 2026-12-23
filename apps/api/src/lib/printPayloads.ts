@@ -6,6 +6,7 @@ import type { PrintTestVariant } from '../schemas.js';
 import { loadTypes, variationLabel, type Options } from './variations.js';
 import { pettyCashDay } from './pettyCash.js';
 import { computeExpectedCash } from './cashDrawer.js';
+import { cardMachineName, cardMachinesDay, storedCardMachines } from './cardMachines.js';
 
 /**
  * Building the frozen payload for a print job.
@@ -311,6 +312,20 @@ export interface DayReportPayload {
     /** What the day close counted; null while the day is still open. */
     counted: number | null;
   };
+  /**
+   * Each card machine (0132): the live figure while the day is open, the close's own snapshot after.
+   * Optional, like the sections above, for older agents.
+   */
+  cardMachines?: {
+    name: string;
+    sales: number;
+    repairs: number;
+    refunds: number;
+    expected: number;
+    /** What the machine said; null while the day is still open. */
+    counted: number | null;
+    reason: string | null;
+  }[];
 }
 
 export type PrintPayload =
@@ -723,11 +738,21 @@ async function buildDayReport(
   const closed = shopId
     ? await db
         .selectFrom('day_close')
-        .select(['counted_amount', 'petty_cash_counted'])
+        .select(['id', 'counted_amount', 'petty_cash_counted'])
         .where('shop_id', '=', shopId)
         .where('trading_day', '=', report.date)
         .executeTakeFirst()
     : undefined;
+  const closedCards = closed ? (await storedCardMachines([closed.id])).get(closed.id) : undefined;
+  const cards =
+    closedCards ??
+    (shopId
+      ? (await cardMachinesDay(shopId, report.date)).map((m) => ({
+          ...m,
+          counted: null,
+          reason: null,
+        }))
+      : []);
 
   return {
     version: 1,
@@ -768,6 +793,19 @@ async function buildDayReport(
             expected: drawer.total,
             counted: closed?.counted_amount ?? null,
           },
+        }
+      : {}),
+    ...(cards.length > 0
+      ? {
+          cardMachines: cards.map((m) => ({
+            name: cardMachineName(m),
+            sales: m.sales,
+            repairs: m.repairs,
+            refunds: m.refunds,
+            expected: m.expected,
+            counted: m.counted,
+            reason: m.reason,
+          })),
         }
       : {}),
   };

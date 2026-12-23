@@ -20,7 +20,7 @@ import {
   useShopDay,
 } from '@/lib/data/hooks';
 import type { CashEntry, CashEntryKind, DayClose } from '@/lib/data/types';
-import { cashEntryKindLabel, formatGBP, pounds } from '@/lib/data/types';
+import { cardMachineName, cashEntryKindLabel, formatGBP, pounds } from '@/lib/data/types';
 import { formatDateTime, isoDay } from '@/lib/dates';
 import { can } from '@/lib/permissions.config';
 import { useStaffPermissions, useStaffRole } from '@/components/shared/can';
@@ -419,6 +419,25 @@ function ClosedToday({ close }: { close: DayClose }) {
           </div>
         </dl>
       ) : null}
+      {(close.cardMachines ?? []).map((machine) => (
+        <dl key={machine.tender} className="text-muted mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <div className="flex gap-2">
+            <dt>{cardMachineName(machine)}</dt>
+            <dd className="text-ink tabular font-medium">
+              {formatGBP(machine.counted, { alwaysShowPennies: true })}
+            </dd>
+          </div>
+          <div className="flex gap-2">
+            <dt>Difference</dt>
+            <dd
+              className={`${machine.variance !== 0 ? 'text-warning font-semibold' : 'text-ink font-medium'} tabular`}
+            >
+              {machine.variance > 0 ? '+' : ''}
+              {formatGBP(machine.variance, { alwaysShowPennies: true })}
+            </dd>
+          </div>
+        </dl>
+      ))}
     </div>
   );
 }

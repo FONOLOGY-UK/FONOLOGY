@@ -423,14 +423,15 @@ export function InventoryView({
         header: 'Supplier',
         cell: ({ row }) => {
           const p = row.original;
-          if (p.localBuying) {
+          // No supplier and no signed form means nobody has filled it in, not a local purchase.
+          if (p.localBuying && p.buyInForm) {
             return (
               <StatusChip tone="neutral" className="normal-case">
                 Local buy-in
               </StatusChip>
             );
           }
-          return <span className="text-muted">{p.supplier ?? '—'}</span>;
+          return <span className="text-muted">{p.supplier ?? 'Not set'}</span>;
         },
       },
       {
@@ -726,11 +727,8 @@ export function InventoryView({
           open={masterOpen}
           onOpenChange={setMasterOpen}
           onAdded={(product) => {
-            // A copy has no supplier yet, which the API reports as "bought locally" — and that
-            // would demand a signed buy-in form before this shop could even set its price. Open
-            // it as a normal supplier-bought product; the form then asks for the supplier's name.
             freshCopy.current = product.id;
-            setEditing({ ...product, localBuying: false });
+            setEditing(product);
             setDialogOpen(true);
           }}
         />

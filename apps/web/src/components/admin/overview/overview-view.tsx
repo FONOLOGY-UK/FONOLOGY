@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageHeader } from '@/components/admin/page-header';
 import { RangePicker, useAnalyticsRange } from '@/components/admin/range-picker';
 import { StatTile } from '@/components/admin/stat-tile';
+import { SoldItemsButton } from './sold-items-dialog';
 
 /**
  * Perf fix (readiness-audit item 6): these three chart components pull in
@@ -86,13 +87,40 @@ export function OverviewView() {
       ? (summary.profit - summary.prevProfit) / summary.prevProfit
       : null;
 
+  // Repairs sit among the categories, biggest first. The figure is the Revenue chart's own.
+  const whatSells = summary
+    ? [
+        ...summary.byCategory.map((c) => ({
+          key: c.category as string,
+          label: c.label,
+          sub: `${c.units} sold`,
+          value: c.revenue,
+        })),
+        ...(summary.repairs.jobs > 0 || summary.repairs.revenue !== 0
+          ? [
+              {
+                key: 'repairs',
+                label: 'Repairs',
+                sub: `${summary.repairs.jobs} repair${summary.repairs.jobs === 1 ? '' : 's'}`,
+                value: summary.repairs.revenue,
+              },
+            ]
+          : []),
+      ].sort((a, b) => b.value - a.value)
+    : [];
+
   return (
     <div>
       <PageHeader
         eyebrow="Back of house"
         title="Overview"
         actionsAlign="start"
-        actions={<RangePicker {...range} />}
+        actions={
+          <div className="flex flex-wrap items-start gap-2">
+            <RangePicker {...range} />
+            <SoldItemsButton query={range.query} />
+          </div>
+        }
       />
 
       {analytics.isError ? (
@@ -182,21 +210,13 @@ export function OverviewView() {
           )}
         </ChartCard>
 
-        <ChartCard title="What sells" sub="Shop revenue by category">
+        <ChartCard title="What sells" sub="Shop revenue by category, and repairs">
           {isLoading ? (
             <Skeleton className="h-[264px] w-full" />
-          ) : summary && summary.byCategory.length > 0 ? (
-            <HBarList
-              items={summary.byCategory.map((c) => ({
-                key: c.category,
-                label: c.label,
-                sub: `${c.units} sold`,
-                value: c.revenue,
-              }))}
-              formatValue={(v) => formatGBP(v)}
-            />
+          ) : summary && whatSells.length > 0 ? (
+            <HBarList items={whatSells} formatValue={(v) => formatGBP(v)} />
           ) : (
-            <EmptyState title="No shop sales yet" />
+            <EmptyState title="Nothing sold in this range" />
           )}
         </ChartCard>
 

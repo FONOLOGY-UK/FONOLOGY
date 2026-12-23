@@ -1,12 +1,13 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Printer, X } from 'lucide-react';
 import { PrintButton } from '@/components/shared/print-button';
-import { useAddJobPart, useJobOutstanding, useJobParts } from '@/lib/data/hooks';
-import type { Job, JobStatus } from '@/lib/data/types';
+import { useAddJobPart, useJobOutstanding, useJobParts, useRemoveJobPart } from '@/lib/data/hooks';
+import type { Job, JobPart, JobStatus } from '@/lib/data/types';
 import {
   JOB_PIPELINE,
   formatGBP,
@@ -17,6 +18,7 @@ import {
 import { formatDateTime } from '@/lib/dates';
 import { tillHref } from '@/lib/till-link';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { JobLabel } from './job-label';
 import { JobTextsPanel } from './job-texts-panel';
@@ -289,6 +291,12 @@ function SheetBody({ job, onMove }: { job: Job; onMove: (job: Job, target: JobSt
 function PartsPanel({ job }: { job: Job }) {
   const { data: parts, isPending } = useJobParts(job.id);
   const addPart = useAddJobPart(job.id);
+  const removePart = useRemoveJobPart(job.id);
+  const [removing, setRemoving] = useState<JobPart | null>(null);
+  // A fast double click lands before `isPending` disables the button.
+  const removeSent = useRef(false);
+  const closed =
+    job.status === 'collected' || job.status === 'sent_back' || job.status === 'cancelled';
 
   const total = (parts ?? []).reduce((sum, p) => sum + p.unitCost * p.quantity, 0);
 
@@ -311,16 +319,30 @@ function PartsPanel({ job }: { job: Job }) {
                 {part.name || 'Part'}
                 {part.quantity > 1 ? <span className="text-muted"> ×{part.quantity}</span> : null}
               </span>
-              <span className="tabular text-ink-2 text-sm" title="Cost when it was fitted">
-                {part.costPending ? 'Cost to fill in' : formatGBP(part.unitCost * part.quantity)}
+              <span className="flex shrink-0 items-baseline gap-3">
+                <span className="tabular text-ink-2 text-sm" title="Cost when it was fitted">
+                  {part.costPending ? 'Cost to fill in' : formatGBP(part.unitCost * part.quantity)}
+                </span>
+                {closed ? null : (
+                  <button
+                    type="button"
+                    className="text-red text-xs font-semibold underline-offset-2 hover:underline"
+                    aria-label={`Remove ${part.name || 'part'}`}
+                    onClick={() => setRemoving(part)}
+                  >
+                    Remove
+                  </button>
+                )}
               </span>
             </li>
           ))}
         </ul>
       )}
 
-      {job.status === 'collected' || job.status === 'sent_back' || job.status === 'cancelled' ? (
-        <p className="text-muted text-[11px]">The job is closed — parts can’t be added.</p>
+      {closed ? (
+        <p className="text-muted text-[11px]">
+          The job is closed — parts can’t be added or removed.
+        </p>
       ) : (
         <JobPartPicker
           actionLabel="Fit"
@@ -328,6 +350,32 @@ function PartsPanel({ job }: { job: Job }) {
           onAdd={(part) => addPart.mutate(part)}
         />
       )}
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => (open ? undefined : setRemoving(null))}
+        title="Remove this part?"
+        description={
+          removing
+            ? `${removing.name || 'Part'}${removing.quantity > 1 ? ` ×${removing.quantity}` : ''} comes off this job, with its cost. ${
+                removing.productId ? 'It goes back into stock.' : 'It has no stock to put back.'
+              }`
+            : null
+        }
+        confirmLabel="Remove part"
+        destructive
+        loading={removePart.isPending}
+        onConfirm={() => {
+          if (!removing || removeSent.current) return;
+          removeSent.current = true;
+          removePart.mutate(removing, {
+            onSettled: () => {
+              removeSent.current = false;
+              setRemoving(null);
+            },
+          });
+        }}
+      />
     </section>
   );
 }

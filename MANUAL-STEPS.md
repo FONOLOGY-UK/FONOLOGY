@@ -104,7 +104,7 @@ Both jobs are already **Done** and must stay Done and stay **Unpaid** — only t
 There is no screen for this: a job in Done cannot be moved back, and there is no quote-edit
 endpoint, so it is a by-hand `UPDATE` on the live database by the operator.
 
-- [x] **Done 2026-12-05.** `F02-JOB-041226002` (Bill Ferguson) → £60, `F02-JOB-041226001` (Michelle) → £75.
+- [x] **Done 2026-12-05.** `F02-JOB-041226002` → £60, `F02-JOB-041226001` → £75.
       Both rows printed before and after; status and payment status untouched (041226001 was already
       **collected**, not Done, and had a £0 revised quote; 041226002 was Done with no quote at all).
       _Where:_ the live Postgres container (find it by the `fonology` database, CLAUDE.md §1).
@@ -120,3 +120,12 @@ update jobs set revised_quote = 6000 where reference = 'F02-JOB-041226002';
 ```
 
 - [ ] **Updated print agent on the Thornliebank till PC** (needed for the new "ONLINE ORDERS NOT SHIPPED" line on the printed End Day summary). Build with `pnpm --filter @fonology/print-agent build`, copy `dist` and `install` over. Until then the line is simply missing; nothing breaks. Needed when: after this change is deployed.
+
+# Client priority changes (added 2026-12-23)
+
+- [ ] **Name one product whose supplier did not come through from the Masterlist.**
+      _Where:_ ask the client. _When:_ before the supplier check starts.
+- [ ] **Tick Promotions and Returns for the staff who need them.**
+      _Where:_ Admin → Staff → edit the person (an admin account, not their own). _When:_ now; needs no release.
+- [ ] **Updated print agent on both till PCs** (card machine section on the printed End Day summary).
+      _Where:_ each shop's till PC, same steps as the item above. _When:_ after the release; one visit covers both updates.

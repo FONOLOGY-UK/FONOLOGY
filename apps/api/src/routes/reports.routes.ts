@@ -6,6 +6,7 @@ import { analyticsQueryBodySchema, transactionsQueryBodySchema } from '../schema
 
 import { shopDayRangeUtc } from '../lib/shopDay.js';
 import { createRouter } from '../lib/router.js';
+import { repairTotals, soldItems } from '../lib/soldItems.js';
 import { readShop, seesAllShops } from '../lib/shopScope.js';
 import { optionalPaging, pageWithTotals } from '../lib/pagination.js';
 
@@ -57,7 +58,7 @@ reportsRouter.get(
     type Row = Record<string, unknown>;
     const rows = (name: string, args: Record<string, unknown>) =>
       attempt(() => rpc<Row[]>(name, args, { returnsSet: true }));
-    const [totals, prevTotals, series, byCategory, busiest, byTender, salesCount] =
+    const [totals, prevTotals, series, byCategory, busiest, byTender, salesCount, repairs] =
       await Promise.all([
         rows('analytics_totals', { p_from: from, p_to: to, p_shop_id: shopId }),
         rows('analytics_totals', { p_from: prevFrom, p_to: prevTo, p_shop_id: shopId }),
@@ -78,6 +79,7 @@ reportsRouter.get(
             .where('at', '<', countWindow.endExclusive)
             .executeTakeFirstOrThrow(),
         ),
+        attempt(() => repairTotals(from, to, shopId)),
       ]);
 
     if (totals.error) return res.status(500).json({ error: totals.error.message });
@@ -131,6 +133,9 @@ reportsRouter.get(
         revenue: r.revenue,
         units: r.units,
       })),
+      // The "Repairs" row of What sells: the chart's repair income for the whole range, so the row
+      // and the chart always agree.
+      repairs: repairs.data ?? { revenue: 0, jobs: 0 },
       busiest: (busiest.data ?? []).map((r) => ({
         day: r.weekday,
         hour: r.hour,
@@ -142,6 +147,26 @@ reportsRouter.get(
         count: r.payment_count,
       })),
     });
+  },
+);
+
+/**
+ * Sold Items (Overview): one day order by order, or a longer range item by item. Same permission as
+ * the Overview, and no cost or profit in it.
+ */
+reportsRouter.get(
+  '/sold-items',
+  requireStaff,
+  requirePermission('analytics.view'),
+  async (req, res) => {
+    const parsed = analyticsQueryBodySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'from and to (YYYY-MM-DD) are required.' });
+    }
+    const { from, to } = parsed.data;
+    const { data, error } = await attempt(() => soldItems(from, to, readShop(req)));
+    if (error) return res.status(500).json({ error: 'Could not load the sold items.' });
+    return res.json({ range: { from, to }, ...data });
   },
 );
 

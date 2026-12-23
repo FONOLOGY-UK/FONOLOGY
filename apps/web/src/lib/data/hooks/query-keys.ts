@@ -60,6 +60,8 @@ export const queryKeys = {
 
   // ---- admin (item 7) ----
   analytics: (query: AnalyticsQuery) => ['analytics', query.from, query.to] as const,
+  // Under 'analytics' so a sale, return or repair payment refreshes it with the Overview.
+  soldItems: (query: AnalyticsQuery) => ['analytics', 'sold-items', query.from, query.to] as const,
   jobs: {
     all: ['jobs'] as const,
     // Board filters are part of the key: two different column sets are two

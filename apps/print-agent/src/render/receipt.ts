@@ -763,6 +763,47 @@ export function renderDayReport(
     rule(enc, cols);
   }
 
+  // What each card machine should show, to check against its own end-of-day report (0132).
+  if (report.cardMachines && report.cardMachines.length > 0) {
+    const dayClosed = report.cashDrawer != null && report.cashDrawer.counted !== null;
+    enc.bold(true).line('CARD MACHINES').bold(false);
+    report.cardMachines.forEach((m, i) => {
+      if (i > 0) enc.newline();
+      for (const line of wrap(sanitiseForPrinter(m.name), cols)) enc.line(line);
+      enc.line(twoColumn('Card sales', money(m.sales), cols));
+      enc.line(twoColumn('Card repair payments', money(m.repairs), cols));
+      enc.line(twoColumn('Card refunds', m.refunds > 0 ? `-${money(m.refunds)}` : money(0), cols));
+      // Below zero is real: an earlier day's sale refunded on a quiet day.
+      enc
+        .bold(true)
+        .line(
+          twoColumn(
+            'Machine should show',
+            m.expected < 0 ? `-${money(-m.expected)}` : money(m.expected),
+            cols,
+          ),
+        )
+        .bold(false);
+      if (m.counted === null) {
+        // A day closed before the machines were checked has a drawer count but no machine figures.
+        enc.line(dayClosed ? '(not recorded at the close)' : '(not checked yet: Close the day)');
+      } else {
+        enc.line(
+          twoColumn(
+            'Machine showed',
+            m.counted < 0 ? `-${money(-m.counted)}` : money(m.counted),
+            cols,
+          ),
+        );
+        enc.line(twoColumn('Difference', signedMoney(m.counted - m.expected), cols));
+        if (m.reason) {
+          for (const line of wrap(sanitiseForPrinter(`Reason: ${m.reason}`), cols)) enc.line(line);
+        }
+      }
+    });
+    rule(enc, cols);
+  }
+
   // Online orders still to post or hand over (hub shop's till only has any).
   if (report.onlineOrdersWaiting) {
     enc

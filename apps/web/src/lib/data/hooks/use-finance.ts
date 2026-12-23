@@ -23,6 +23,15 @@ export function useAnalytics(query: AnalyticsQuery) {
   });
 }
 
+/** What sold in a date range — fetched only while the Sold items pop-up is open. */
+export function useSoldItems(query: AnalyticsQuery, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.soldItems(query),
+    queryFn: () => dataAdapter.getSoldItems(query),
+    enabled,
+  });
+}
+
 /** Settled payments ledger for a date range, newest first — optionally filtered by staff/tender. */
 export function useTransactions(query: TransactionsQuery) {
   return useQuery({
@@ -107,6 +116,19 @@ export function usePettyCash(enabled = true) {
     queryKey: [...queryKeys.cashEntries, 'petty-cash'],
     queryFn: () => dataAdapter.getPettyCash(),
     enabled,
+  });
+}
+
+/**
+ * What each card machine should show today (0132), for the End of Day form. Always fetched fresh: the
+ * server refuses a close made against an old figure.
+ */
+export function useCardMachinesToday(enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.dayCloses, 'card-machines'],
+    queryFn: () => dataAdapter.getCardMachinesToday(),
+    enabled,
+    staleTime: 0,
   });
 }
 

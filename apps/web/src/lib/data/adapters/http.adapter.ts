@@ -26,6 +26,7 @@ import {
   cashEntrySchema,
   dayCloseSchema,
   shopDaySchema,
+  cardMachinesTodaySchema,
   pettyCashSchema,
   refundSchema,
   deviceSchema,
@@ -68,6 +69,7 @@ import {
   jobRefundSchema,
   jobTillPaymentResultSchema,
   jobPageSchema,
+  jobPartRemovalSchema,
   jobPartSchema,
   jobPaymentRecordSchema,
   jobOutstandingSchema,
@@ -75,6 +77,7 @@ import {
   shopSettingsSchema,
   shopDetailsSchema,
   analyticsSummarySchema,
+  soldItemsSchema,
   transactionSchema,
   labelTemplateSchema,
   reviewSchema,
@@ -672,6 +675,11 @@ export const httpAdapter: DataAdapter = {
     return analyticsSummarySchema.parse(await res.json());
   },
 
+  async getSoldItems(query: AnalyticsQuery) {
+    const res = await apiFetch(`/reports/sold-items${toQuery({ from: query.from, to: query.to })}`);
+    return soldItemsSchema.parse(await res.json());
+  },
+
   // The 4-status Job schema that blocked this is gone — the types now use the
   // API's own seven statuses and field names verbatim, so these parse.
   async listJobs() {
@@ -738,6 +746,14 @@ export const httpAdapter: DataAdapter = {
       body: JSON.stringify(input),
     });
     return jobPartSchema.parse(await res.json());
+  },
+
+  async removeJobPart(id: Id, partId: Id) {
+    const res = await apiFetch(
+      `/jobs/${encodeURIComponent(id)}/parts/${encodeURIComponent(partId)}`,
+      { method: 'DELETE' },
+    );
+    return jobPartRemovalSchema.parse(await res.json());
   },
 
   async recordJobPayment(id: Id, input: JobPaymentInput) {
@@ -1108,8 +1124,13 @@ export const httpAdapter: DataAdapter = {
     return pettyCashSchema.parse(await res.json());
   },
 
+  async getCardMachinesToday() {
+    const res = await apiFetch('/pos/card-machines');
+    return cardMachinesTodaySchema.parse(await res.json());
+  },
+
   async createDayClose(input: DayCloseInput) {
-    // Only the count goes up. The expected figure and its breakdown come back
+    // Only the counts go up. The expected figure and its breakdown come back
     // down, computed server-side — never sent, never derived here.
     const res = await apiFetch('/pos/day-close', {
       method: 'POST',

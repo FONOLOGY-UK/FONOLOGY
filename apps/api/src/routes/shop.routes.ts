@@ -1,4 +1,5 @@
 import { db } from '../lib/db.js';
+import { agentShopId } from '../middleware/agentAuth.js';
 import { createRouter } from '../lib/router.js';
 import { hubShopId, readShop } from '../lib/shopScope.js';
 
@@ -51,7 +52,10 @@ shopRouter.get('/', async (req, res) => {
   // details of the shop they are working in — so a receipt or till screen shows ITS address
   // and hours — and that response must not be cached for anyone else.
   const staff = req.user?.kind === 'staff';
-  const shopId = (staff ? readShop(req) : null) ?? (await hubShopId());
+  // A print agent gets the shop it prints for, so Erskine's paper carries Erskine's address.
+  const hubId = await hubShopId();
+  const agentShop = staff ? null : await agentShopId(req);
+  const shopId = (staff ? readShop(req) : agentShop) ?? hubId;
 
   const [site, shop] = await Promise.all([
     db
@@ -78,6 +82,17 @@ shopRouter.get('/', async (req, res) => {
       .executeTakeFirst(),
   ]);
   const row = site && shop ? { ...site, ...shop } : null;
+
+  // The footer is the warranty wording. A shop that has not written its own keeps printing the
+  // hub's, rather than handing out receipts with no warranty terms.
+  if (row && agentShop && agentShop !== hubId && !row.receipt_footer_text?.trim()) {
+    const hub = await db
+      .selectFrom('shops')
+      .select('receipt_footer_text')
+      .where('id', '=', hubId)
+      .executeTakeFirst();
+    row.receipt_footer_text = hub?.receipt_footer_text ?? null;
+  }
 
   // Mainland rates, for 'delivery from £x' copy. The checkout always shows the real
   // postcode-derived fee from POST /orders/delivery-quote, never these.
@@ -111,7 +126,7 @@ shopRouter.get('/', async (req, res) => {
   // the real work.
   res.set(
     'Cache-Control',
-    staff ? 'private, no-store' : 'public, max-age=300, stale-while-revalidate=3600',
+    staff || agentShop ? 'private, no-store' : 'public, max-age=300, stale-while-revalidate=3600',
   );
 
   res.json({

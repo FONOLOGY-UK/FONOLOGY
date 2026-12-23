@@ -180,12 +180,24 @@ export interface Bookings {
   updated_at: Generated<string>;
 }
 
+export interface CardMachineRewrite0130 {
+  column_name: string;
+  old_machine_label: string | null;
+  old_tender: TenderMethod;
+  rewritten_at: Generated<string>;
+  row_id: string;
+  source_table: string;
+}
+
 export interface CashEntries {
   amount: number;
   created_at: Generated<string>;
   id: Generated<string>;
   kind: CashEntryKind;
   note: string;
+  /**
+   * Booked ahead for trading_day by an admin (0128). Can be cancelled until that day arrives.
+   */
   scheduled: Generated<boolean>;
   shop_id: Generated<string>;
   staff_id: string;
@@ -201,9 +213,16 @@ export interface Categories {
   is_protected: Generated<boolean>;
   label: string;
   parent_id: string | null;
+  /**
+   * Off hides this category, everything under it, and their products from the storefront (0125). They still sell at the till. Vape and everything under it are always hidden, whatever this says.
+   */
   show_on_website: Generated<boolean>;
   slug: string;
   updated_at: Generated<string>;
+}
+
+export interface CategoriesHiddenOnline {
+  id: string | null;
 }
 
 export interface CustomerAddresses {
@@ -260,6 +279,21 @@ export interface DayClose {
   staff_id: string;
   trading_day: Generated<string>;
   variance: ColumnType<number, never, never>;
+}
+
+export interface DayCloseCardMachines {
+  counted: number;
+  created_at: Generated<string>;
+  day_close_id: string;
+  expected: number;
+  id: Generated<string>;
+  machine_label: string | null;
+  reason: string | null;
+  refunds: number;
+  repairs: number;
+  sales: number;
+  tender: TenderMethod;
+  variance: Generated<number | null>;
 }
 
 export interface DeliveryPostcodePrefixes {
@@ -365,9 +399,29 @@ export interface InventoryChangeReviews {
   status: string;
 }
 
+export interface JobPartRemovals {
+  added_at: string;
+  added_by: string | null;
+  cost_pending: boolean;
+  id: Generated<string>;
+  job_id: string;
+  name: string;
+  part_id: string;
+  product_id: string | null;
+  quantity: number;
+  removed_at: Generated<string>;
+  removed_by: string | null;
+  stock_returned: number;
+  unit_cost: number;
+  variant_id: string | null;
+}
+
 export interface JobParts {
   added_at: Generated<string>;
   added_by: string | null;
+  /**
+   * A misc part whose cost was not known when it was added, so unit_cost is a 0 placeholder (0127). Cleared by set_job_part_cost().
+   */
   cost_pending: Generated<boolean>;
   id: Generated<string>;
   job_id: string;
@@ -484,10 +538,6 @@ export interface MasterProducts {
   created_at: Generated<string>;
   id: Generated<string>;
   slug: string;
-}
-
-export interface CategoriesHiddenOnline {
-  id: string;
 }
 
 export interface OnlineCopies {
@@ -740,11 +790,11 @@ export interface Products {
   low_stock_alert: Generated<boolean>;
   low_stock_threshold: Generated<number>;
   master_product_id: string | null;
+  name: string;
   /**
-   * True = bulk-added from the master list and not yet checked by staff (0129). Display marker only.
+   * True = bulk-added from the master list and not yet checked by staff (Inventory > Unreviewed). Display marker only: the product is live for sale either way. Cleared by the tick button (PATCH /admin/products/:id/reviewed).
    */
   needs_review: Generated<boolean>;
-  name: string;
   price: number;
   shop_id: Generated<string>;
   slug: string;
@@ -829,6 +879,9 @@ export interface PromoTiers {
   id: Generated<string>;
   min_qty: number;
   promotion_id: string;
+  /**
+   * What min_qty of these cost together, as entered (0126). NULL only on a row written by an older API: read as unit_price x min_qty.
+   */
   total_price: number | null;
   unit_price: number;
 }
@@ -1104,8 +1157,11 @@ export interface Shops {
   created_at: Generated<string>;
   email: string | null;
   float_target: number | null;
-  id: Generated<string>;
+  /**
+   * False: the shop has one card machine; Card 2 is hidden at the till and refused by card_limit_breach.
+   */
   has_card_machine_2: Generated<boolean>;
+  id: Generated<string>;
   is_active: Generated<boolean>;
   is_fulfilment_hub: Generated<boolean>;
   name: string;
@@ -1195,9 +1251,12 @@ export interface Staff {
   phone: string | null;
   pin_hash: string | null;
   /**
-   * The favourite folder the till opens on for this person (0119). NULL = All products.
+   * The category the till opens on for this person (0125). NULL = All products.
    */
   pos_default_category_id: string | null;
+  /**
+   * The favourite folder the till opens on for this person (0119). NULL = All products.
+   */
   pos_default_folder_id: string | null;
   role: Generated<StaffRole>;
   shop_id: Generated<string | null>;
@@ -1205,6 +1264,9 @@ export interface Staff {
 }
 
 export interface StaffFavouriteProducts {
+  /**
+   * The category this pin belongs to (0125). NULL with a NULL folder_id = the All products view.
+   */
   category_id: string | null;
   created_at: Generated<string>;
   /**
@@ -1357,11 +1419,14 @@ export interface DB {
   auth_sessions: AuthSessions;
   auth_tokens: AuthTokens;
   bookings: Bookings;
+  card_machine_rewrite_0130: CardMachineRewrite0130;
   cash_entries: CashEntries;
   categories: Categories;
+  categories_hidden_online: CategoriesHiddenOnline;
   customer_addresses: CustomerAddresses;
   customers: Customers;
   day_close: DayClose;
+  day_close_card_machines: DayCloseCardMachines;
   delivery_postcode_prefixes: DeliveryPostcodePrefixes;
   delivery_rates: DeliveryRates;
   delivery_zones: DeliveryZones;
@@ -1371,6 +1436,7 @@ export interface DB {
   goods_in_barcodes: GoodsInBarcodes;
   inventory_change_log: InventoryChangeLog;
   inventory_change_reviews: InventoryChangeReviews;
+  job_part_removals: JobPartRemovals;
   job_parts: JobParts;
   job_payments: JobPayments;
   job_sms_log: JobSmsLog;
@@ -1379,7 +1445,6 @@ export interface DB {
   label_templates: LabelTemplates;
   low_stock_products: LowStockProducts;
   master_products: MasterProducts;
-  categories_hidden_online: CategoriesHiddenOnline;
   online_copies: OnlineCopies;
   online_products: OnlineProducts;
   order_documents: OrderDocuments;

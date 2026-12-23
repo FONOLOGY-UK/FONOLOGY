@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
  * The new ones split into two kinds, and the difference is the point:
  *
  *   ROLLING   `yesterday`, `7d` — N days back from today.
- *   CALENDAR  `lastWeek`, `thisMonth`, `lastMonth` — whole periods with real
+ *   CALENDAR  `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth` — whole periods with real
  *             boundaries. On a Wednesday "last week" is the Monday-to-Sunday
  *             that finished, not the last seven days. An owner comparing this
  *             month's takings with last month's needs both to be real months,
@@ -31,11 +31,21 @@ import { cn } from '@/lib/utils';
  * the order the requests arrived in.
  */
 export type RangePreset =
-  'today' | 'yesterday' | '7d' | 'lastWeek' | 'thisMonth' | 'lastMonth' | '30d' | '12m' | 'custom';
+  | 'today'
+  | 'yesterday'
+  | 'thisWeek'
+  | '7d'
+  | 'lastWeek'
+  | 'thisMonth'
+  | 'lastMonth'
+  | '30d'
+  | '12m'
+  | 'custom';
 
 const PRESETS: { id: RangePreset; label: string }[] = [
   { id: 'today', label: 'Today' },
   { id: 'yesterday', label: 'Yesterday' },
+  { id: 'thisWeek', label: 'This week' },
   { id: '7d', label: '7 days' },
   { id: 'lastWeek', label: 'Last week' },
   { id: 'thisMonth', label: 'This month' },
@@ -69,6 +79,9 @@ export function resolveRange(
       const day = isoDaysAgo(1);
       return { from: day, to: day };
     }
+    case 'thisWeek':
+      // Monday to today. Ends today for the same reason 'thisMonth' does.
+      return { from: isoWeekRange(0).from, to: today };
     case '7d':
       return { from: isoDaysAgo(6), to: today };
     case 'lastWeek':
@@ -166,7 +179,7 @@ export function RangePicker({
   return (
     <div className="grid items-start gap-2">
       <div
-        // Wraps now: nine presets don't fit one row on a laptop, and the
+        // Wraps now: ten presets don't fit one row on a laptop, and the
         // alternative — a dropdown — costs the at-a-glance "which window am I
         // looking at" that the pressed button gives for free.
         className="border-line bg-card rounded-ui flex w-fit flex-wrap gap-0.5 border p-0.5"

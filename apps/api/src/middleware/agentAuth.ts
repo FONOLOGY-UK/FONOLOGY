@@ -57,6 +57,36 @@ export function generateAgentToken(): string {
   return crypto.randomBytes(32).toString('base64url');
 }
 
+/** The live (non-revoked) agent behind this request's bearer token, or null. */
+async function findAgent(req: Request): Promise<ApiPrintAgent | null> {
+  const header = req.header('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return null;
+
+  const agent = await db
+    .selectFrom('print_agents')
+    .select(['id', 'name', 'is_primary', 'revoked_at', 'shop_id'])
+    .where('token_hash', '=', hashAgentToken(token))
+    .executeTakeFirst();
+  if (!agent || agent.revoked_at) return null;
+
+  return {
+    id: agent.id,
+    name: agent.name,
+    isPrimary: agent.is_primary,
+    shopId: agent.shop_id,
+  };
+}
+
+/**
+ * The shop a print agent works for, or null when the caller is not one. For the public `GET /shop`,
+ * which every agent already calls with its token: it says whose address heads the receipt, and
+ * nothing more. A bad token is simply an ordinary public caller there.
+ */
+export async function agentShopId(req: Request): Promise<string | null> {
+  return (await findAgent(req))?.shopId ?? null;
+}
+
 /**
  * Rejects unless the caller presents a valid, non-revoked agent token.
  *
@@ -68,30 +98,16 @@ export function generateAgentToken(): string {
  * if a future endpoint forgets).
  */
 export async function requireAgent(req: Request, res: Response, next: NextFunction) {
-  const header = req.header('authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) {
+  if (!req.header('authorization')?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Print agent token required.' });
   }
-
-  const agent = await db
-    .selectFrom('print_agents')
-    .select(['id', 'name', 'is_primary', 'revoked_at', 'shop_id'])
-    .where('token_hash', '=', hashAgentToken(token))
-    .executeTakeFirst();
 
   // One message for "no such token" and "revoked token" on purpose — telling
   // a caller which of the two it was tells them whether they have guessed a
   // real token.
-  if (!agent || agent.revoked_at) {
-    return res.status(401).json({ error: 'Print agent token is not valid.' });
-  }
+  const agent = await findAgent(req);
+  if (!agent) return res.status(401).json({ error: 'Print agent token is not valid.' });
 
-  req.agent = {
-    id: agent.id,
-    name: agent.name,
-    isPrimary: agent.is_primary,
-    shopId: agent.shop_id,
-  };
+  req.agent = agent;
   next();
 }

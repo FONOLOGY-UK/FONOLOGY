@@ -1,12 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AlertTriangle, CheckCircle2, Lock, ShieldAlert } from 'lucide-react';
 import {
+  useCardMachinesToday,
   useCreateDayClose,
   useDayClosesPage,
   usePettyCash,
@@ -16,8 +18,15 @@ import {
 } from '@/lib/data/hooks';
 import { useStaffPermissions, useStaffRole } from '@/components/shared/can';
 import { can } from '@/lib/permissions.config';
-import type { DayClose, DayCloseBreakdown, DayClosePettyCash } from '@/lib/data/types';
-import { formatGBP, pounds, tenderLabel } from '@/lib/data/types';
+import type {
+  CardMachineDay,
+  DayClose,
+  DayCloseBreakdown,
+  DayCloseCardMachine,
+  DayClosePettyCash,
+} from '@/lib/data/types';
+import { cardMachineName, formatGBP, pounds, tenderLabel } from '@/lib/data/types';
+import { useAllShopsViewOnly } from '@/lib/stores/shop.store';
 import { formatDateTime } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,11 +44,22 @@ import { PageHeader } from '@/components/admin/page-header';
  * expected figure and the full breakdown appear the moment the count is
  * committed and can no longer be influenced.
  *
+ * The card machines (0132) are the one exception, asked for by the client: their expected figure IS
+ * shown beside the box, and a difference needs a reason. Never extend that to cash.
+ *
  * Nothing here computes money. `expectedAmount`, `variance` and every
  * breakdown term come from the server, which owns the formula — including
  * subtracting cash paid out for trade-ins, the term whose absence makes every
  * close look short by exactly the amount paid out.
  */
+
+/** What a card machine says. A minus is allowed: a refund-only day leaves the machine below zero. */
+const cardAmount = z
+  .string()
+  .trim()
+  .refine((v) => v === '' || /^-?[0-9]+([.][0-9]{1,2})?$/.test(v), 'Enter an amount like 152.40')
+  .refine((v) => v === '' || Math.abs(Number(v)) <= 1_000_000, 'That looks too large, check it');
+const cardFields = z.object({ counted: cardAmount, reason: z.string().trim().max(500) });
 
 const formSchema = z.object({
   counted: z
@@ -54,6 +74,8 @@ const formSchema = z.object({
     .trim()
     .refine((v) => v === '' || /^[0-9]+([.][0-9]{1,2})?$/.test(v), 'Enter an amount like 152.40')
     .refine((v) => v === '' || Number(v) <= 1_000_000, 'That looks too large — check the figure'),
+  // One per machine (0132). Which of them must be filled depends on the shop, so onSubmit checks.
+  cards: z.object({ pos1: cardFields, pos2: cardFields }),
   note: z.string().trim().max(500).optional(),
 });
 type FormValues = z.infer<typeof formSchema>;
@@ -100,13 +122,21 @@ function DayCloseScreen() {
   const { data: petty } = usePettyCash();
   const pettySeparate = petty?.separate === true;
 
+  // One shop's machines at a time, so "All shops" is asked to pick one before counting.
+  const allShops = useAllShopsViewOnly((s) => s.on);
+
   const todaysClose = useMemo(() => closes?.find((c) => c.date === today) ?? null, [closes, today]);
   void isError;
   void refetch;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { counted: '', pettyCounted: '', note: '' },
+    defaultValues: {
+      counted: '',
+      pettyCounted: '',
+      cards: { pos1: { counted: '', reason: '' }, pos2: { counted: '', reason: '' } },
+      note: '',
+    },
   });
 
   // Shown after closing: the row this session just created, or — if the day
@@ -117,26 +147,52 @@ function DayCloseScreen() {
   // would risk offering a close for a day that is already closed.
   const dayKnown = Boolean(today);
 
+  const cards = useCardMachinesToday(!allShops && dayKnown && !isPending && !settled);
+  const machines = cards.data?.machines;
+
   async function onSubmit(values: FormValues) {
     if (pettySeparate && values.pettyCounted === '') {
       form.setError('pettyCounted', { message: 'Count the petty cash tin too' });
       return;
     }
+    if (!machines) return;
+    let cardsOk = true;
+    for (const machine of machines) {
+      const typed = values.cards[machine.tender];
+      if (typed.counted === '') {
+        form.setError(`cards.${machine.tender}.counted`, {
+          message: 'Enter what the machine says. Put 0 if it took nothing.',
+        });
+        cardsOk = false;
+      } else if (pounds(Number(typed.counted)) !== machine.expected && typed.reason.length < 2) {
+        form.setError(`cards.${machine.tender}.reason`, {
+          message: 'Say why it is different',
+        });
+        cardsOk = false;
+      }
+    }
+    if (!cardsOk) return;
     try {
       const close = await createClose.mutateAsync({
         countedAmount: pounds(Number(values.counted)),
         pettyCountedAmount: pettySeparate ? pounds(Number(values.pettyCounted)) : undefined,
+        cardMachines: machines.map((machine) => ({
+          tender: machine.tender,
+          expectedAmount: machine.expected,
+          countedAmount: pounds(Number(values.cards[machine.tender].counted)),
+          reason: values.cards[machine.tender].reason || undefined,
+        })),
         note: values.note?.trim() ? values.note.trim() : undefined,
       });
       setJustClosed(close);
       form.reset();
     } catch (error) {
-      // "Already closed" is a normal outcome, not a failure state — someone
-      // else may have closed the till, or this tab was left open. Surfaced on
-      // the field rather than as an alarm.
+      // "Already closed" and "the card takings changed" are normal outcomes, not failures. Said by
+      // the button; everything typed stays, and the card figures are fetched again.
       const message = error instanceof Error ? error.message : 'Could not record the close.';
-      form.setError('counted', { message });
+      form.setError('root', { message });
       void refetch();
+      void cards.refetch();
     }
   }
 
@@ -145,7 +201,7 @@ function DayCloseScreen() {
       <PageHeader
         eyebrow="Cash"
         title="Close the day"
-        description="Count the drawer, then record it. The expected figure is shown once the count is in."
+        description="Count the drawer and check each card machine, then record it. The expected cash is shown once the count is in."
       />
 
       {isError ? (
@@ -157,7 +213,14 @@ function DayCloseScreen() {
         </div>
       ) : null}
 
-      {settled ? (
+      {allShops ? (
+        <section className="bg-card border-line rounded-lg border p-6">
+          <p className="text-ink text-sm font-semibold">Pick a shop to close its day</p>
+          <p className="text-muted mt-1 text-sm">
+            Each shop has its own drawer and card machines. Choose one at the top of the page.
+          </p>
+        </section>
+      ) : settled ? (
         <ClosedPanel close={settled} isToday={settled.date === today} />
       ) : !dayKnown ? (
         <section className="bg-card border-line rounded-lg border p-6">
@@ -168,7 +231,7 @@ function DayCloseScreen() {
           <div className="flex items-start gap-3">
             <Lock className="text-muted mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p className="text-muted max-w-prose text-sm">
-              Count the drawer and enter the total. The expected figure stays hidden until the count
+              Count the drawer and enter the total. The expected cash stays hidden until the count
               is recorded — so the count is a count, not a check against a target.
             </p>
           </div>
@@ -212,6 +275,55 @@ function DayCloseScreen() {
               </Field>
             ) : null}
 
+            {machines ? (
+              machines.map((machine) => {
+                const typed = form.watch(`cards.${machine.tender}`);
+                const errors = form.formState.errors.cards?.[machine.tender];
+                return (
+                  <CardMachineFields
+                    key={machine.tender}
+                    machine={machine}
+                    counted={typed.counted}
+                    countedError={errors?.counted?.message}
+                    reasonError={errors?.reason?.message}
+                    countedInput={
+                      <Input
+                        id={`card-${machine.tender}`}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="0.00"
+                        disabled={createClose.isPending}
+                        {...form.register(`cards.${machine.tender}.counted`)}
+                      />
+                    }
+                    reasonInput={
+                      <Input
+                        id={`card-${machine.tender}-reason`}
+                        autoComplete="off"
+                        placeholder="e.g. a sale was rung up on the wrong machine"
+                        disabled={createClose.isPending}
+                        {...form.register(`cards.${machine.tender}.reason`)}
+                      />
+                    }
+                  />
+                );
+              })
+            ) : cards.isError ? (
+              <div className="border-line rounded-lg border p-4">
+                <p className="text-ink text-sm">Could not load the card machine figures.</p>
+                <Button
+                  type="button"
+                  className="mt-3"
+                  variant="secondary"
+                  onClick={() => cards.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <p className="text-muted text-sm">Loading the card machine figures…</p>
+            )}
+
             <Field
               label="Note (optional)"
               htmlFor="note"
@@ -227,8 +339,17 @@ function DayCloseScreen() {
               />
             </Field>
 
+            {form.formState.errors.root?.message ? (
+              <p
+                role="alert"
+                className="border-warning bg-warning/10 text-ink rounded-md border px-3 py-2 text-sm"
+              >
+                {form.formState.errors.root.message}
+              </p>
+            ) : null}
+
             <div>
-              <Button type="submit" disabled={isPending || createClose.isPending}>
+              <Button type="submit" disabled={isPending || !machines || createClose.isPending}>
                 {createClose.isPending ? 'Recording…' : 'Record the count'}
               </Button>
             </div>
@@ -238,6 +359,97 @@ function DayCloseScreen() {
 
       <History todayClosed={Boolean(settled)} />
     </>
+  );
+}
+
+/**
+ * One card machine on the form (0132): what it should show, a box for what it says, and a reason box
+ * that appears only when the two differ.
+ */
+function CardMachineFields({
+  machine,
+  counted,
+  countedError,
+  reasonError,
+  countedInput,
+  reasonInput,
+}: {
+  machine: CardMachineDay;
+  counted: string;
+  countedError?: string;
+  reasonError?: string;
+  countedInput: ReactNode;
+  reasonInput: ReactNode;
+}) {
+  const typed = /^-?[0-9]+([.][0-9]{1,2})?$/.test(counted.trim()) ? pounds(Number(counted)) : null;
+  const difference = typed === null ? 0 : typed - machine.expected;
+  return (
+    <fieldset className="border-line flex flex-col gap-3 rounded-lg border p-4">
+      <legend className="text-ink px-1 text-sm font-semibold">{cardMachineName(machine)}</legend>
+      <div>
+        <p className="flex items-baseline justify-between gap-4 text-sm">
+          <span className="text-ink font-semibold">Should show</span>
+          <span className="text-ink tabular text-lg font-bold">{money(machine.expected)}</span>
+        </p>
+        <p className="text-muted mt-1 text-xs">
+          Sales {money(machine.sales)} + repairs {money(machine.repairs)} − refunds{' '}
+          {money(machine.refunds)}
+        </p>
+      </div>
+      <Field
+        label="Machine says"
+        htmlFor={`card-${machine.tender}`}
+        error={countedError}
+        hint="Read it off the machine’s own end-of-day report, don’t copy the figure above."
+      >
+        {countedInput}
+      </Field>
+      {difference !== 0 ? (
+        <Field
+          label={`Reason for the ${money(Math.abs(difference))} ${difference < 0 ? 'short' : 'over'}`}
+          htmlFor={`card-${machine.tender}-reason`}
+          error={reasonError}
+        >
+          {reasonInput}
+        </Field>
+      ) : null}
+    </fieldset>
+  );
+}
+
+const money = (v: number) => formatGBP(v, { alwaysShowPennies: true });
+
+/** A close's card machines, or that they weren't recorded (closed before 0132). Server figures. */
+function CardMachineCounts({ machines }: { machines: DayCloseCardMachine[] | null | undefined }) {
+  return (
+    <div className="border-line mt-4 border-t pt-4">
+      <p className="text-muted text-[11px] font-semibold uppercase tracking-[0.14em]">
+        Card machines
+      </p>
+      {!machines ? (
+        <p className="text-muted mt-2 text-sm">Not recorded for this day.</p>
+      ) : (
+        machines.map((machine) => (
+          <div key={machine.tender} className="mt-3">
+            <p className="text-ink text-sm font-semibold">{cardMachineName(machine)}</p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-3">
+              <Figure label="Expected" value={machine.expected} />
+              <Figure label="Machine said" value={machine.counted} />
+              <Figure label="Difference" value={machine.variance} showSign />
+            </div>
+            <p className="text-muted mt-2 text-xs">
+              Sales {money(machine.sales)} + repairs {money(machine.repairs)} − refunds{' '}
+              {money(machine.refunds)}
+            </p>
+            {machine.reason ? (
+              <p className="text-ink mt-1 break-words text-sm">
+                <span className="text-muted">Reason:</span> {machine.reason}
+              </p>
+            ) : null}
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 
@@ -299,6 +511,8 @@ function ClosedPanel({ close, isToday }: { close: DayClose; isToday: boolean }) 
       )}
 
       {close.pettyCash ? <PettyCashCount petty={close.pettyCash} /> : null}
+
+      <CardMachineCounts machines={close.cardMachines} />
 
       {isToday ? <TenderSplit /> : null}
     </section>
@@ -391,7 +605,6 @@ function Figure({
  * how its expected figure was reached. All server figures.
  */
 function PettyCashCount({ petty }: { petty: DayClosePettyCash }) {
-  const money = (v: number) => formatGBP(v, { alwaysShowPennies: true });
   return (
     <div className="border-line mt-4 border-t pt-4">
       <p className="text-muted text-[11px] font-semibold uppercase tracking-[0.14em]">
@@ -536,6 +749,26 @@ function History({
         },
       },
       {
+        id: 'cards',
+        header: 'Card machines',
+        cell: ({ row }) => {
+          const recorded = row.original.cardMachines;
+          if (!recorded) return <span className="text-muted/60 text-xs">Not recorded</span>;
+          const off = recorded.filter((m) => m.variance !== 0);
+          if (off.length === 0) return <span>Match</span>;
+          return (
+            <span className="text-warning tabular font-semibold">
+              {off
+                .map(
+                  (m) =>
+                    `Card ${m.tender === 'pos1' ? 1 : 2}: ${m.variance > 0 ? '+' : ''}${money(m.variance)}`,
+                )
+                .join(', ')}
+            </span>
+          );
+        },
+      },
+      {
         id: 'breakdown',
         header: '',
         cell: ({ row }) =>
@@ -589,6 +822,7 @@ function History({
             pettySeparate={!!opened.pettyCash}
           />
           {opened.pettyCash ? <PettyCashCount petty={opened.pettyCash} /> : null}
+          <CardMachineCounts machines={opened.cardMachines} />
         </div>
       ) : null}
     </section>

@@ -225,7 +225,10 @@ function toDefaults(product: AdminProduct | null, prefill?: ProductPrefill | nul
     stockQty: `${product.stockQty}`,
     restocking: product.stockStatus === 'restocking',
     supplier: product.supplier ?? '',
-    localBuying: product.localBuying,
+    // The API calls anything without a supplier "bought locally". Only a signed form makes that true:
+    // without one the supplier is simply missing (a Masterlist copy no shop has a supplier for), so
+    // the form asks for the name instead of demanding a buy-in form.
+    localBuying: product.localBuying && Boolean(product.buyInForm),
     buyInForm: product.buyInForm,
     barcode: product.barcode ?? '',
     /*
@@ -1365,6 +1368,11 @@ export function ProductDialog({
                           placeholder="e.g. Northline Trade Ltd"
                           {...register('supplier')}
                         />
+                        {product && !product.supplier && !product.buyInForm ? (
+                          <p className="text-muted mt-1 text-xs">
+                            No supplier is saved for this product yet. Type the name here.
+                          </p>
+                        ) : null}
                       </Field>
                     )}
                   </div>

@@ -423,6 +423,10 @@ export const jobPartSchema = z.object({
 });
 export type JobPart = z.infer<typeof jobPartSchema>;
 
+/** Taking a part off a job: how many of it went back on the shelf. */
+export const jobPartRemovalSchema = z.object({ stockReturned: z.number().int().nonnegative() });
+export type JobPartRemoval = z.infer<typeof jobPartRemovalSchema>;
+
 /**
  * A payment against a job — the shape `POST /jobs/:id/payments` returns.
  *

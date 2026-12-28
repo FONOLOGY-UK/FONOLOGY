@@ -208,7 +208,9 @@ export function DayView() {
                     <p className="text-ink tabular text-[13px] font-bold">{sale.reference}</p>
                     <p className="text-muted truncate text-xs">
                       {formatDateTime(sale.at)} ·{' '}
-                      {sale.tenders.map((t) => tenderLabel(t)).join(' + ')}
+                      {sale.total === 0
+                        ? 'Nothing to pay'
+                        : sale.tenders.map((t) => tenderLabel(t)).join(' + ')}
                     </p>
                   </div>
                   <span className="tabular text-ink shrink-0 text-sm font-extrabold">

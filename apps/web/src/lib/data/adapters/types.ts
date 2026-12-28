@@ -20,6 +20,8 @@ import type {
   AnalyticsQuery,
   AnalyticsSummary,
   SoldItems,
+  CounterSaleDetail,
+  RepairDetail,
   AuthUser,
   SwitchableStaff,
   CustomerAddress,
@@ -146,6 +148,7 @@ import type {
   SellStatus,
   SellAcceptToken,
 } from '../types';
+import type { SupplierFilter } from '@/lib/supplier-filter';
 
 /**
  * THE CONTRACT
@@ -325,6 +328,10 @@ export interface DataAdapter {
   getAnalytics(query: AnalyticsQuery): Promise<AnalyticsSummary>;
   /** What sold in the range: order by order for one day, item by item for longer. */
   getSoldItems(query: AnalyticsQuery): Promise<SoldItems>;
+  /** One till sale or refund in full, for the Counter Sales pop-up. */
+  getCounterSale(id: Id): Promise<CounterSaleDetail>;
+  /** One repair in full, for the Sold items pop-up. */
+  getRepairDetail(jobId: Id): Promise<RepairDetail>;
 
   // ---- Jobs (bench pipeline) ----------------------------------------------
   listJobs(): Promise<Job[]>;
@@ -790,6 +797,15 @@ export interface DataAdapter {
   listInventoryChangesPage(query: InventoryLogQuery & PageRequest): Promise<PagedInventoryChanges>;
   /** One log as a PDF file, filtered exactly as its page is. */
   downloadInventoryLogPdf(log: 'goods-in' | 'changes', query: InventoryLogQuery): Promise<Blob>;
+  /**
+   * The Stock Take sheet as a PDF: one shop's products with barcodes and an empty Remarks box.
+   * `shopId` only from All shops, where the sheet has to be told which shop to count.
+   */
+  getStockTakePdf(filter: {
+    categoryId?: string;
+    supplier: SupplierFilter;
+    shopId?: string;
+  }): Promise<Blob>;
   /** Check or flag one change-log entry, or clear it (`null`) — 0120. */
   reviewInventoryChange(id: Id, status: 'checked' | 'flagged' | null): Promise<ChangeReview | null>;
 

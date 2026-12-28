@@ -50,6 +50,8 @@ export async function toApiSale(
       .selectFrom('sale_payments')
       .select(['tender', 'amount'])
       .where('sale_id', '=', saleId)
+      // A sale discounted to £0 is stored with a £0 cash row; no money changed hands, so it isn't shown.
+      .where('amount', '>', 0)
       .execute(),
   ]);
 

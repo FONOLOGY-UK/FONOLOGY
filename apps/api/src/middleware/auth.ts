@@ -150,6 +150,7 @@ export function blockWritesUntilPinSet(req: Request, res: Response, next: NextFu
  *   /promotions                bulk-deal pricing on the ticket
  *   /categories                category filtering
  *   /inventory/summary         the till's inventory tab
+ *   /inventory/stock-take      the same tab's Stock Take sheet (a PDF)
  *
  * GET ONLY, and each route still runs its own requirePermission after this,
  * so a PIN session reaches exactly what the same person would see on the
@@ -169,6 +170,7 @@ const POS_ONLY_ALLOWED_ADMIN_READS: RegExp[] = [
   /^\/promotions\/groups\/?$/,
   /^\/categories\/?$/,
   /^\/inventory\/summary\/?$/,
+  /^\/inventory\/stock-take\/?$/,
   /^\/labels\/?$/,
 ];
 

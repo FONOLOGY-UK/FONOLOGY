@@ -117,7 +117,8 @@ export const saleInputSchema = z
     lines: z.array(saleLineSchema).min(1, 'Nothing on the ticket'),
     /** Order-level discount in pence (already resolved from % or £ entry). */
     discount: moneySchema.min(0),
-    payments: z.array(salePaymentSchema).min(1, 'No payment taken'),
+    /** Empty only when the discount brings the total to £0: there is nothing to take. */
+    payments: z.array(salePaymentSchema),
     /**
      * Why this sale went through at or below cost — always optional, never
      * required to complete the sale (below-cost warns, it never blocks).

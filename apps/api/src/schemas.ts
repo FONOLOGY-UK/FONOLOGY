@@ -416,7 +416,8 @@ export const saleInputBodySchema = z.object({
     .int('Amounts are whole pence.')
     .min(0)
     .max(100_000_000, 'That amount is too large.'),
-  payments: z.array(salePaymentBodySchema).min(1),
+  /** Empty only for a sale discounted to £0; routes/pos/sales.ts refuses it on any other total. */
+  payments: z.array(salePaymentBodySchema),
   belowCostReason: z.string().trim().optional(),
   /** One per sale attempt; a repeat returns the sale already made instead of making another (0110). */
   idempotencyKey: z.string().trim().min(8).max(100).optional(),

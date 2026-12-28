@@ -34,7 +34,16 @@ import { scanFailSound, scanOkSound } from '@/lib/scanner/scan-sound';
 import type { AdminProduct } from '@/lib/data/types';
 import { PRODUCT_ART } from '@/components/storefront/art';
 import { formatGBP, productIsLowStock, unitMargin } from '@/lib/data/types';
-import { branchIds, flattenTree, indentedLabel } from '@/lib/category-tree';
+import { branchIds, flattenTree, indentedLabel, pathTo } from '@/lib/category-tree';
+import {
+  ALL_SUPPLIERS,
+  isLocalBuyIn,
+  matchesSupplier,
+  supplierFromValue,
+  supplierNames,
+  supplierValue,
+  type SupplierFilter,
+} from '@/lib/supplier-filter';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/select';
@@ -49,6 +58,12 @@ import { cn } from '@/lib/utils';
 const MasterPickerDialog = dynamic(
   () => import('./master-picker-dialog').then((m) => m.MasterPickerDialog),
   { ssr: false },
+);
+const StockTakeDialog = dynamic(
+  () => import('./stock-take-dialog').then((m) => m.StockTakeDialog),
+  {
+    ssr: false,
+  },
 );
 const ProductDialog = dynamic(() => import('./product-dialog').then((m) => m.ProductDialog), {
   ssr: false,
@@ -109,6 +124,8 @@ export function InventoryView({
 
   const [filter, setFilter] = useState<StockFilter>(initialFilter);
   const [categoryId, setCategoryId] = useState('');
+  const [supplier, setSupplier] = useState<SupplierFilter>(ALL_SUPPLIERS);
+  const [stockTakeOpen, setStockTakeOpen] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<AdminProduct | null>(null);
   // A single master-list add whose pop-up has not been saved yet. Saving keeps it; closing the
@@ -193,33 +210,40 @@ export function InventoryView({
 
   // Bulk-added from the master list and not yet ticked off (0129): live for sale, but kept out of
   // the working views until staff have checked them, so they cannot be missed.
-  // The category filter applies to every tab, counts included.
+  // The category and supplier filters apply to every tab, counts included.
   const categoryTree = useMemo(() => flattenTree(categories ?? []), [categories]);
-  const inCategory = useMemo(() => {
-    if (!products || !categoryId) return products;
-    const branch = branchIds(categories ?? [], categoryId);
-    return products.filter((p) => p.categoryId != null && branch.has(p.categoryId));
-  }, [products, categories, categoryId]);
+  const suppliers = useMemo(() => supplierNames(products ?? []), [products]);
+  const hasLocalBuyIns = useMemo(() => (products ?? []).some(isLocalBuyIn), [products]);
+  const narrowed = useMemo(() => {
+    if (!products) return products;
+    const branch = categoryId ? branchIds(categories ?? [], categoryId) : null;
+    return products.filter(
+      (p) =>
+        (!branch || (p.categoryId != null && branch.has(p.categoryId))) &&
+        matchesSupplier(p, supplier),
+    );
+  }, [products, categories, categoryId, supplier]);
+  const isNarrowed = categoryId !== '' || supplier.kind !== 'all';
   const live = useMemo(
-    () => inCategory?.filter((p) => !isRetired(p) && !isUnreviewed(p)),
-    [inCategory],
+    () => narrowed?.filter((p) => !isRetired(p) && !isUnreviewed(p)),
+    [narrowed],
   );
 
   const lowCount = live?.filter((p) => productIsLowStock(p)).length ?? 0;
   const outCount = live?.filter((p) => p.stockQty === 0).length ?? 0;
-  const retiredCount = inCategory?.filter(isRetired).length ?? 0;
-  const unreviewedCount = inCategory?.filter(isUnreviewed).length ?? 0;
+  const retiredCount = narrowed?.filter(isRetired).length ?? 0;
+  const unreviewedCount = narrowed?.filter(isUnreviewed).length ?? 0;
   const searching = search.trim() !== '';
 
   const filtered = useMemo(() => {
-    if (!inCategory || !live) return undefined;
+    if (!narrowed || !live) return undefined;
     if (filter === 'low') return live.filter((p) => productIsLowStock(p));
     if (filter === 'out') return live.filter((p) => p.stockQty === 0);
-    if (filter === 'retired') return inCategory.filter(isRetired);
-    if (filter === 'unreviewed') return inCategory.filter(isUnreviewed);
+    if (filter === 'retired') return narrowed.filter(isRetired);
+    if (filter === 'unreviewed') return narrowed.filter(isUnreviewed);
     // A search under All covers Unreviewed too, so a product waiting there is never "missing".
-    return searching ? inCategory.filter((p) => !isRetired(p)) : live;
-  }, [inCategory, live, filter, searching]);
+    return searching ? narrowed.filter((p) => !isRetired(p)) : live;
+  }, [narrowed, live, filter, searching]);
 
   // Everything the Unreviewed tab shows, on every page of it — what "Select all" covers. Uses the
   // table's own match so the two always agree.
@@ -424,7 +448,7 @@ export function InventoryView({
         cell: ({ row }) => {
           const p = row.original;
           // No supplier and no signed form means nobody has filled it in, not a local purchase.
-          if (p.localBuying && p.buyInForm) {
+          if (isLocalBuyIn(p)) {
             return (
               <StatusChip tone="neutral" className="normal-case">
                 Local buy-in
@@ -520,7 +544,11 @@ export function InventoryView({
         title="Inventory"
         description="Counts and costs live here — customers only ever see in stock / out of stock. Each product carries its own low-stock alert."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setStockTakeOpen(true)}>
+              <Printer aria-hidden="true" />
+              Stock Take
+            </Button>
             <Button variant="outline" onClick={() => setMasterOpen(true)}>
               Add from master list
             </Button>
@@ -612,13 +640,13 @@ export function InventoryView({
         search={search}
         onSearchChange={setSearch}
         globalFilterFn={rowMatchesSearch}
-        resetKey={`${filter}:${categoryId}`}
+        resetKey={`${filter}:${categoryId}:${supplierValue(supplier)}`}
         searchPlaceholder="Search product, supplier, barcode…"
         pageSize={12}
         empty={{
-          title: filter === 'all' && !categoryId ? 'No products yet' : 'Nothing here',
-          description: categoryId
-            ? 'Nothing in this category on this tab.'
+          title: filter === 'all' && !isNarrowed ? 'No products yet' : 'Nothing here',
+          description: isNarrowed
+            ? 'Nothing on this tab matches the category and supplier chosen.'
             : filter === 'all'
               ? 'Add the first product to stock the shop.'
               : filter === 'low'
@@ -642,6 +670,23 @@ export function InventoryView({
                 {categoryTree.map(({ category, depth }) => (
                   <option key={category.id} value={category.id}>
                     {indentedLabel(category.label, depth)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="w-56 max-w-full">
+              <Select
+                value={supplierValue(supplier)}
+                onChange={(e) => setSupplier(supplierFromValue(e.target.value))}
+                aria-label="Filter by supplier"
+                className="h-9"
+              >
+                <option value="">All suppliers</option>
+                <option value="none">No supplier set</option>
+                {hasLocalBuyIns ? <option value="local">Local buy-in</option> : null}
+                {suppliers.map((name) => (
+                  <option key={name} value={supplierValue({ kind: 'name', name })}>
+                    {name}
                   </option>
                 ))}
               </Select>
@@ -722,6 +767,21 @@ export function InventoryView({
         }
       />
 
+      {stockTakeOpen ? (
+        <StockTakeDialog
+          open={stockTakeOpen}
+          onOpenChange={setStockTakeOpen}
+          categoryId={categoryId}
+          categoryLabel={
+            categoryId
+              ? pathTo(categories ?? [], categoryId)
+                  .map((c) => c.label)
+                  .join(' › ')
+              : null
+          }
+          supplier={supplier}
+        />
+      ) : null}
       {masterOpen ? (
         <MasterPickerDialog
           open={masterOpen}

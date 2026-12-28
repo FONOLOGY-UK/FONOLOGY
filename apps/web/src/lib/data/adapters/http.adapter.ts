@@ -78,6 +78,8 @@ import {
   shopDetailsSchema,
   analyticsSummarySchema,
   soldItemsSchema,
+  counterSaleDetailSchema,
+  repairDetailSchema,
   transactionSchema,
   labelTemplateSchema,
   reviewSchema,
@@ -678,6 +680,16 @@ export const httpAdapter: DataAdapter = {
   async getSoldItems(query: AnalyticsQuery) {
     const res = await apiFetch(`/reports/sold-items${toQuery({ from: query.from, to: query.to })}`);
     return soldItemsSchema.parse(await res.json());
+  },
+
+  async getCounterSale(id: Id) {
+    const res = await apiFetch(`/reports/counter-sales/${encodeURIComponent(id)}`);
+    return counterSaleDetailSchema.parse(await res.json());
+  },
+
+  async getRepairDetail(jobId: Id) {
+    const res = await apiFetch(`/reports/repairs/${encodeURIComponent(jobId)}`);
+    return repairDetailSchema.parse(await res.json());
   },
 
   // The 4-status Job schema that blocked this is gone — the types now use the
@@ -1730,6 +1742,21 @@ export const httpAdapter: DataAdapter = {
         search: query.search,
         type: query.type,
         review: query.review,
+      })}`,
+    );
+    return res.blob();
+  },
+
+  async getStockTakePdf(filter) {
+    const res = await apiFetch(
+      `/admin/inventory/stock-take${toQuery({
+        category: filter.categoryId || undefined,
+        supplier: filter.supplier.kind === 'name' ? filter.supplier.name : undefined,
+        supplierIs:
+          filter.supplier.kind === 'none' || filter.supplier.kind === 'local'
+            ? filter.supplier.kind
+            : undefined,
+        shop: filter.shopId || undefined,
       })}`,
     );
     return res.blob();

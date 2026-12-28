@@ -1,10 +1,13 @@
+import { z } from 'zod';
 import { attempt, db, rpc } from '../lib/db.js';
 import { requireStaff, requirePermission } from '../middleware/auth.js';
 import { hideCosts } from '../lib/costs.js';
 import { staffNamesFor } from '../lib/staffNames.js';
 import { analyticsQueryBodySchema, transactionsQueryBodySchema } from '../schemas.js';
 
-import { shopDayRangeUtc } from '../lib/shopDay.js';
+import { mondayOf } from '../lib/pettyCash.js';
+import { counterSaleDetail, repairDetail } from '../lib/reportDetails.js';
+import { shopDayRangeUtc, shopToday } from '../lib/shopDay.js';
 import { createRouter } from '../lib/router.js';
 import { repairTotals, soldItems } from '../lib/soldItems.js';
 import { readShop, seesAllShops } from '../lib/shopScope.js';
@@ -17,7 +20,7 @@ export const reportsRouter = createRouter();
 // without the other, so gate the figures on costs.view rather than trusting the role.
 // `prevProfit` is the previous period's profit under a different key name, and zeroKeys matches
 // key names exactly — leaving it out would hand back the figure the other three hide.
-reportsRouter.use(hideCosts('cost', 'profit', 'margin', 'prevProfit'));
+reportsRouter.use(hideCosts('cost', 'profit', 'margin', 'prevProfit', 'partsCost'));
 
 /**
  * Everything below is gated behind analytics.view — the sensitive half of
@@ -55,6 +58,11 @@ reportsRouter.get(
       .toISOString()
       .slice(0, 10);
 
+    // The heat map is always the week in progress, whatever dates the rest of the page is on: Monday
+    // starts it empty again and it fills up to Sunday.
+    const weekTo = shopToday();
+    const weekFrom = mondayOf(weekTo);
+
     type Row = Record<string, unknown>;
     const rows = (name: string, args: Record<string, unknown>) =>
       attempt(() => rpc<Row[]>(name, args, { returnsSet: true }));
@@ -64,7 +72,7 @@ reportsRouter.get(
         rows('analytics_totals', { p_from: prevFrom, p_to: prevTo, p_shop_id: shopId }),
         rows('analytics_series', { p_from: from, p_to: to, p_shop_id: shopId }),
         rows('revenue_by_category', { p_from: from, p_to: to, p_shop_id: shopId }),
-        rows('busiest_times', { p_from: from, p_to: to, p_shop_id: shopId }),
+        rows('busiest_times', { p_from: weekFrom, p_to: weekTo, p_shop_id: shopId }),
         rows('tender_totals', { p_from: from, p_to: to, p_shop_id: shopId }),
         // A row count, not a money sum — the one thing analytics_totals doesn't
         // already give back. Filtered exactly like the view (amount > 0, the
@@ -136,6 +144,7 @@ reportsRouter.get(
       // The "Repairs" row of What sells: the chart's repair income for the whole range, so the row
       // and the chart always agree.
       repairs: repairs.data ?? { revenue: 0, jobs: 0 },
+      busiestWeek: { from: weekFrom, to: weekTo },
       busiest: (busiest.data ?? []).map((r) => ({
         day: r.weekday,
         hour: r.hour,
@@ -151,8 +160,8 @@ reportsRouter.get(
 );
 
 /**
- * Sold Items (Overview): one day order by order, or a longer range item by item. Same permission as
- * the Overview, and no cost or profit in it.
+ * Sold Items (Overview): one day order by order, or a longer range item by item, with each line's
+ * cost and profit (hidden without `costs.view`, like every report here).
  */
 reportsRouter.get(
   '/sold-items',
@@ -167,6 +176,38 @@ reportsRouter.get(
     const { data, error } = await attempt(() => soldItems(from, to, readShop(req)));
     if (error) return res.status(500).json({ error: 'Could not load the sold items.' });
     return res.json({ range: { from, to }, ...data });
+  },
+);
+
+const idParam = z.string().uuid();
+
+/** One till sale or refund in full, opened from its row on Counter Sales. */
+reportsRouter.get(
+  '/counter-sales/:id',
+  requireStaff,
+  requirePermission('payments.view'),
+  async (req, res) => {
+    const id = idParam.safeParse(req.params.id);
+    if (!id.success) return res.status(404).json({ error: 'That sale was not found.' });
+    const { data, error } = await attempt(() => counterSaleDetail(id.data, readShop(req)));
+    if (error) return res.status(500).json({ error: 'Could not load that sale.' });
+    if (!data) return res.status(404).json({ error: 'That sale was not found.' });
+    return res.json(data);
+  },
+);
+
+/** One repair in full, opened from its row in Sold items. */
+reportsRouter.get(
+  '/repairs/:jobId',
+  requireStaff,
+  requirePermission('analytics.view'),
+  async (req, res) => {
+    const id = idParam.safeParse(req.params.jobId);
+    if (!id.success) return res.status(404).json({ error: 'That repair was not found.' });
+    const { data, error } = await attempt(() => repairDetail(id.data, readShop(req)));
+    if (error) return res.status(500).json({ error: 'Could not load that repair.' });
+    if (!data) return res.status(404).json({ error: 'That repair was not found.' });
+    return res.json(data);
   },
 );
 
@@ -319,6 +360,8 @@ reportsRouter.get(
         .selectFrom('sale_payments')
         .select(['sale_id', 'tender'])
         .where('sale_id', 'in', shopRowIds)
+        // A sale that came to nothing keeps one £0 payment row; no method was really used.
+        .where('amount', '>', 0)
         .execute();
       for (const leg of legs) {
         const list = legsBySaleId.get(leg.sale_id) ?? [];

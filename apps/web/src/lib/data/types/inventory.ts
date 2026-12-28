@@ -99,6 +99,8 @@ export const adminProductSchema = productSchema.merge(stockMetaSchema).extend({
   variationCount: z.number().int().optional(),
   /** How many of its variations have no barcode yet (0 for a plain product). */
   variationsWithoutBarcode: z.number().int().optional(),
+  /** Suppliers named on its variations, which can differ from the product's own (0107). */
+  variationSuppliers: z.array(z.string()).optional(),
   /** Its variations' barcodes, so a search by barcode finds the product (empty for a plain one). */
   variationBarcodes: z.array(z.string()).optional(),
   /** Barcodes beyond the main one that also scan to this product (0122). */

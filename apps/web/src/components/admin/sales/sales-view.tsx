@@ -9,8 +9,10 @@ import { formatDateTime } from '@/lib/dates';
 import { DataTable } from '@/components/admin/data-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { RangePicker, useAnalyticsRange } from '@/components/admin/range-picker';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useTillShop } from '@/components/pos/use-till-shop';
+import { SaleDetailDialog } from './sale-detail-dialog';
 
 /**
  * Counter Sales (FEATURE-13) — in-person POS sales specifically, not the full
@@ -38,6 +40,7 @@ export function SalesView() {
 
   const [staffFilter, setStaffFilter] = useState<string | 'all'>('all');
   const [tenderFilter, setTenderFilter] = useState<Tender | 'all'>('all');
+  const [open, setOpen] = useState<{ id: string; reference: string } | null>(null);
 
   const transactions = useTransactions({
     ...range.query,
@@ -85,7 +88,9 @@ export function SalesView() {
         accessorKey: 'tender',
         header: 'Method',
         cell: ({ row }) => {
-          const { tender, tenders } = row.original;
+          const { tender, tenders, amount } = row.original;
+          // 100% off: the sale is recorded, but no money was taken by any method.
+          if (!tender && amount === 0) return <span className="text-muted">Nothing to pay</span>;
           if (tender) return <span className="text-muted">{tenderLabel(tender)}</span>;
           // Split-tender sale — tenders (0037/FEATURE-13) lists what it was
           // actually paid across; show that instead of the "Mixed" fallback.
@@ -112,6 +117,21 @@ export function SalesView() {
           );
         },
       },
+      {
+        id: 'details',
+        header: '',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Details of ${row.original.reference}`}
+            onClick={() => setOpen({ id: row.original.id, reference: row.original.reference })}
+          >
+            Details
+          </Button>
+        ),
+      },
     ],
     [],
   );
@@ -125,6 +145,8 @@ export function SalesView() {
         actionsAlign="start"
         actions={<RangePicker {...range} />}
       />
+
+      <SaleDetailDialog sale={open} onClose={() => setOpen(null)} />
 
       <DataTable
         data={transactions.isPending ? undefined : counterSales}

@@ -134,6 +134,39 @@ export function useDownloadBarcodeRegisterPdf() {
   });
 }
 
+/**
+ * The Stock Take sheet. Printing shows it in `tab`, which the button has to open itself while the
+ * click is happening: a tab opened after the PDF arrives is blocked by the browser as a pop-up.
+ */
+export function useStockTakePdf() {
+  return useMutation({
+    mutationFn: async (input: {
+      filter: Parameters<typeof dataAdapter.getStockTakePdf>[0];
+      filename: string;
+      tab?: Window | null;
+    }) => {
+      const blob = await dataAdapter.getStockTakePdf(input.filter);
+      const url = URL.createObjectURL(blob);
+      if (input.tab) {
+        // Kept for the life of the page: the PDF viewer's own Download button still needs it.
+        input.tab.location.href = url;
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = input.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    },
+    onError: (error, input) => {
+      input.tab?.close();
+      toast(error.message || 'Could not make the PDF — try again.');
+    },
+  });
+}
+
 export function useStockIntakesPage(query: InventoryLogQuery & PageRequest) {
   return useQuery({
     queryKey: keys.intakesPage(query),

@@ -90,6 +90,8 @@ export {
 export {
   useAnalytics,
   useSoldItems,
+  useCounterSale,
+  useRepairDetail,
   useTransactions,
   useCashEntries,
   useCreateCashEntry,
@@ -229,6 +231,7 @@ export {
   useDismissToLinkBarcode,
   useRegisteredBarcodesPage,
   useDownloadBarcodeRegisterPdf,
+  useStockTakePdf,
 } from './use-inventory-logs';
 export {
   useSmsTemplates,

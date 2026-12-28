@@ -267,10 +267,13 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
   const paidSoFar = payments.reduce((s, p) => s + p.amount, 0);
   const remaining = total - paidSoFar;
   const allApproved = payments.every((p) => p.status === 'approved');
+  // A discount can take the whole ticket to £0: there is no money to take, so it completes without a
+  // payment. A repair payment lowered to £0 is not that — it would record nothing at all.
+  const nothingToPay = lines.length > 0 && total === 0 && !hasJobLine;
 
   const canComplete =
     lines.length > 0 &&
-    payments.length > 0 &&
+    (payments.length > 0 || nothingToPay) &&
     remaining === 0 &&
     allApproved &&
     // Note: below-cost does NOT gate this. Migration 0008 fixes that rule —
@@ -1211,7 +1214,12 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
                   {(['percent', 'amount'] as const).map((mode) => (
                     <button
                       key={mode}
-                      onClick={() => setDiscountMode(mode)}
+                      onClick={() => {
+                        if (mode === discountMode) return;
+                        // 10% and £10 are different totals, so a payment already entered no longer fits.
+                        if (discountValue) resetPayments();
+                        setDiscountMode(mode);
+                      }}
                       aria-pressed={discountMode === mode}
                       className={cn(
                         'rounded px-2 py-1 text-xs font-bold',
@@ -1444,6 +1452,15 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
                             ? 'Fully paid'
                             : // Covered on paper, but a card hasn't gone through yet.
                               'Send the card payment to finish'}
+                    </p>
+                  ) : null}
+
+                  {nothingToPay && payments.length === 0 ? (
+                    <p
+                      className="bg-success/10 text-success rounded-md px-3 py-2 text-center text-sm font-extrabold"
+                      role="status"
+                    >
+                      Nothing to pay
                     </p>
                   ) : null}
 

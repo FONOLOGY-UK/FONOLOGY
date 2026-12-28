@@ -1,6 +1,7 @@
 'use client';
 
 import type { BusyCell } from '@/lib/data/types';
+import { cn } from '@/lib/utils';
 import { heatColor } from './theme';
 
 // busiest_times() numbers days Monday = 0 … Sunday = 6.
@@ -29,8 +30,11 @@ function hour12(h: number): string {
  * vanishing from it. A fixed grid used to drop those silently while the headline still picked
  * them as the peak — which then read "Busiest period: at 7am", naming an hour the chart did
  * not show.
+ *
+ * `today` is how far the week has got (Monday = 0): the days after it are faded, so a day that has
+ * not happened yet never looks like a day that went quiet.
  */
-export function BusyHeatmap({ cells }: { cells: BusyCell[] }) {
+export function BusyHeatmap({ cells, today = 6 }: { cells: BusyCell[]; today?: number }) {
   const lookup = new Map(cells.map((c) => [`${c.day}-${c.hour}`, c.count]));
   const max = Math.max(1, ...cells.map((c) => c.count));
 
@@ -66,7 +70,15 @@ export function BusyHeatmap({ cells }: { cells: BusyCell[] }) {
           </span>
         ))}
         {days.map((day, di) => (
-          <DayRow key={day} day={day} dayIndex={di} hours={hours} lookup={lookup} max={max} />
+          <DayRow
+            key={day}
+            day={day}
+            dayIndex={di}
+            hours={hours}
+            lookup={lookup}
+            max={max}
+            toCome={di > today}
+          />
         ))}
       </div>
       <div className="mt-3 flex items-center gap-2">
@@ -90,24 +102,37 @@ function DayRow({
   hours,
   lookup,
   max,
+  toCome,
 }: {
   day: string;
   dayIndex: number;
   hours: number[];
   lookup: Map<string, number>;
   max: number;
+  toCome: boolean;
 }) {
   return (
     <>
-      <span className="text-muted self-center text-[11px] font-semibold">{day}</span>
+      <span
+        className={cn('text-muted self-center text-[11px] font-semibold', toCome && 'opacity-50')}
+      >
+        {day}
+      </span>
       {hours.map((hour) => {
         const count = lookup.get(`${dayIndex}-${hour}`) ?? 0;
         return (
           <div
             key={hour}
-            className="ring-line aspect-square min-h-[18px] rounded-[5px] transition-shadow hover:ring-2"
+            className={cn(
+              'ring-line aspect-square min-h-[18px] rounded-[5px] transition-shadow hover:ring-2',
+              toCome && 'opacity-40',
+            )}
             style={{ background: count === 0 ? 'var(--paper-2)' : heatColor(count / max) }}
-            title={`${day} ${hour12(hour)} — ${count} sale${count === 1 ? '' : 's'}`}
+            title={
+              toCome
+                ? `${day}: still to come`
+                : `${day} ${hour12(hour)} — ${count} sale${count === 1 ? '' : 's'}`
+            }
           />
         );
       })}

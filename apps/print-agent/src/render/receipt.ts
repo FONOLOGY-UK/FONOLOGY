@@ -695,6 +695,28 @@ export function renderDayReport(
   if (report.staffName) enc.line(sanitiseForPrinter(`by ${report.staffName}`));
   enc.newline();
 
+  // The server sends the finished lines, so a new layout needs no visit to the till PC. What follows this
+  // block is the older layout, only for a report queued by a server that did not send them.
+  if (report.lines) {
+    for (const l of report.lines) {
+      enc.align(l.center ? 'center' : 'left');
+      if (l.rule) {
+        rule(enc, cols);
+        continue;
+      }
+      if (!l.text && l.right === undefined) {
+        enc.newline();
+        continue;
+      }
+      enc.bold(l.bold);
+      if (l.right !== undefined) enc.line(twoColumn(l.text, l.right, cols));
+      else for (const line of wrap(sanitiseForPrinter(l.text), cols)) enc.line(line);
+      enc.bold(false);
+    }
+    enc.newline();
+    return finish(enc, cfg);
+  }
+
   enc.align('left');
   rule(enc, cols);
   enc

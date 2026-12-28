@@ -165,6 +165,8 @@ const POS_ONLY_ALLOWED_ADMIN_READS: RegExp[] = [
   // till (VPS report FON-008). Both spellings stay allowed.
   /^\/products\/[0-9a-f-]{36}\/variations?\/?$/,
   /^\/products\/[0-9a-f-]{36}\/variants\/?$/,
+  // The note beside a selling price: the repairs that follow it (0134).
+  /^\/products\/[0-9a-f-]{36}\/repair-links\/?$/,
   /^\/promotions\/?$/,
   // The till's Promotions tab lists the bulk deals (read-only here; saving one is a write and stays refused).
   /^\/promotions\/groups\/?$/,

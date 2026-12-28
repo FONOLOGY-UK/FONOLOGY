@@ -3,6 +3,7 @@ import { requireStaff, requireUnlocked, requirePermission } from '../../middlewa
 import { jobTillPaymentBodySchema } from '../../schemas.js';
 import { getJobOutstanding } from '../../lib/jobPayments.js';
 import { formatJobPaymentOverrun } from '../../lib/friendlyDbErrors.js';
+import { formatPence } from '../../lib/money.js';
 import { createRouter } from '../../lib/router.js';
 import { canWrite } from '../../lib/shopScope.js';
 
@@ -25,6 +26,10 @@ const router = posJobPaymentsRouter;
  * server decides the amounts' legality (not over what the job is owed); the browser only
  * proposes them.
  *
+ * A discount (0133) goes in first, in the same transaction, so the job settles on the last payment
+ * and a refused payment takes the discount back with it. Anyone who can take the payment can give
+ * one, of any size up to what is owed; the row keeps who and when.
+ *
  * The older \`POST /jobs/:id/payments\` is left for direct API use; the screens no longer call it.
  */
 router.post(
@@ -36,7 +41,7 @@ router.post(
   async (req, res) => {
     const parsed = jobTillPaymentBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
-    const { jobId, payments } = parsed.data;
+    const { jobId, payments, discount, owed } = parsed.data;
 
     const job = await db
       .selectFrom('jobs')
@@ -62,27 +67,47 @@ router.post(
     if (info.outstanding <= 0) {
       return res.status(409).json({ error: `${info.reference} is already paid in full.` });
     }
+    // The same ticket sent twice, or another till got there first.
+    if (owed !== undefined && owed !== info.outstanding) {
+      return res.status(409).json({
+        error: `${info.reference} now owes ${formatPence(info.outstanding)}, not ${formatPence(owed)}. Open it again from Jobs.`,
+      });
+    }
     const total = payments.reduce((sum, p) => sum + p.amount, 0);
-    if (total > info.outstanding) {
+    const toPay = info.target - info.discount - discount;
+    if (discount > info.outstanding) {
+      return res.status(409).json({
+        error: `The discount is more than ${info.reference} owes (${formatPence(info.outstanding)}).`,
+      });
+    }
+    if (info.paidTotal + total > toPay) {
       return res.status(409).json({
         error: formatJobPaymentOverrun({
           reference: info.reference,
           attempted: total,
           newTotal: info.paidTotal + total,
-          target: info.target,
+          target: toPay,
         }),
       });
     }
 
     try {
       await db.transaction().execute(async (trx) => {
+        if (discount > 0) {
+          await sql`
+            select public.record_job_discount(
+              p_job_id => ${jobId}::uuid,
+              p_amount => ${discount}::integer,
+              p_staff_id => ${req.user!.id}::uuid
+            )`.execute(trx);
+        }
         let running = info.paidTotal;
         for (const p of payments) {
           running += p.amount;
           await sql`
             select public.record_job_payment(
               p_job_id => ${jobId}::uuid,
-              p_kind => ${running >= info.target! ? 'balance' : 'deposit'},
+              p_kind => ${running >= toPay ? 'balance' : 'deposit'},
               p_amount => ${p.amount}::integer,
               p_tender => ${p.tender}::tender_method,
               p_staff_id => ${req.user!.id}::uuid
@@ -101,8 +126,9 @@ router.post(
       jobId,
       reference: info.reference,
       paid: total,
+      discount,
       paidTotal: after?.paidTotal ?? info.paidTotal + total,
-      outstanding: after?.outstanding ?? info.outstanding - total,
+      outstanding: after?.outstanding ?? info.outstanding - discount - total,
       payments: payments.map((p) => ({ tender: p.tender, amount: p.amount })),
     });
   },

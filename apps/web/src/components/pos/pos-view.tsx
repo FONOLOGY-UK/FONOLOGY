@@ -129,6 +129,9 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
   const jobOutstanding = useJobOutstanding(jobId ?? null);
   const [jobPaid, setJobPaid] = useState<JobTillPaymentResult | null>(null);
   const jobSeeded = useRef(false);
+  // What the job owed when the ticket was made. Sent with the payment, so a retry after a lost reply, or a
+  // second till, is refused instead of taking the money twice.
+  const owedOnTicket = useRef(0);
   // Round 5 Phase 2 #3 — pinned favourites, per staff account.
   // A star belongs to the place it was tapped in: a category, or All products (FON-006).
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
@@ -242,7 +245,7 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
 
   const subtotal = lines.reduce((s, l) => s + (l.lineTotal ?? l.unitPrice * l.quantity), 0);
   // A repair payment is a ticket with ONE special line (the job's balance or a deposit) and no
-  // products or discount: same payment screen, card-limit check and split tenders as a sale,
+  // products: same discount row, payment screen, card-limit check and split tenders as a sale,
   // but completing it records job payments instead of a sale.
   const jobLine = lines.find((l) => l.miscId?.startsWith('job-')) ?? null;
   const hasJobLine = jobLine !== null;
@@ -257,7 +260,7 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
         : Math.round(value * 100);
     return Math.min(subtotal, pence);
   }, [discountValue, discountMode, subtotal]);
-  const discount = hasJobLine ? 0 : rawDiscount;
+  const discount = rawDiscount;
   const total = Math.max(0, subtotal - discount);
   // Asked of the server: a till operator is not sent cost prices (costs.view), so the browser
   // can't work this out itself. Same definition as complete_sale() — a misc line with no cost
@@ -268,8 +271,8 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
   const remaining = total - paidSoFar;
   const allApproved = payments.every((p) => p.status === 'approved');
   // A discount can take the whole ticket to £0: there is no money to take, so it completes without a
-  // payment. A repair payment lowered to £0 is not that — it would record nothing at all.
-  const nothingToPay = lines.length > 0 && total === 0 && !hasJobLine;
+  // payment. A repair payment lowered to £0 by hand is not that — it would record nothing at all.
+  const nothingToPay = lines.length > 0 && total === 0 && (!hasJobLine || discount > 0);
 
   const canComplete =
     lines.length > 0 &&
@@ -290,6 +293,7 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
   useEffect(() => {
     if (!jobId || jobSeeded.current || jobOwed === null || jobRef === null) return;
     jobSeeded.current = true;
+    owedOnTicket.current = jobOwed;
     if (jobOwed <= 0) return;
     const amount = Math.min(jobAmount && jobAmount > 0 ? jobAmount : jobOwed, jobOwed);
     setLines([
@@ -701,12 +705,15 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
             amount: p.amount,
             ...(p.reference.trim() ? { reference: p.reference.trim() } : {}),
           })),
+          discount,
+          owed: owedOnTicket.current,
         },
         {
           onSuccess: (result) => {
             setJobPaid(result);
             setLines([]);
             setPayments([]);
+            setDiscountValue('');
           },
         },
       );
@@ -1202,7 +1209,7 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
             */}
             <div className="border-line grid shrink-0 gap-3 border-t p-4">
               {/* Discount */}
-              <div className={cn('flex items-center gap-2', hasJobLine && 'hidden')}>
+              <div className="flex items-center gap-2">
                 <span className="text-muted flex-1 text-[11px] font-bold uppercase tracking-[0.14em]">
                   Discount
                 </span>
@@ -1507,7 +1514,9 @@ export function PosView({ jobId, jobAmount }: { jobId?: string; jobAmount?: numb
                     {completeSale.isPending || takeJob.isPending
                       ? 'Completing…'
                       : hasJobLine
-                        ? `Take payment · ${formatGBP(total)}`
+                        ? nothingToPay
+                          ? `Apply discount · ${formatGBP(discount)}`
+                          : `Take payment · ${formatGBP(total)}`
                         : `Complete sale · ${formatGBP(total)}`}
                   </Button>
                 </div>
@@ -1703,10 +1712,17 @@ function JobPaymentDone({
         <Check className="text-success size-6" aria-hidden="true" />
       </span>
       <div>
-        <p className="font-display text-ink text-xl font-extrabold uppercase">Payment taken</p>
+        <p className="font-display text-ink text-xl font-extrabold uppercase">
+          {result.paid > 0 ? 'Payment taken' : 'Discount applied'}
+        </p>
         <p className="text-muted tabular mt-1 text-sm">
           {result.reference} · {formatGBP(result.paid)}
         </p>
+        {result.discount > 0 ? (
+          <p className="text-red-deep tabular mt-1 text-sm font-semibold">
+            Discount −{formatGBP(result.discount)}
+          </p>
+        ) : null}
         <ul className="text-muted mt-2 text-xs">
           {result.payments.map((p, i) => (
             <li key={i} className="tabular">
@@ -1717,7 +1733,9 @@ function JobPaymentDone({
         <p className="text-ink tabular mt-3 text-sm font-semibold">
           {result.outstanding > 0
             ? `${formatGBP(result.outstanding)} still owed on this repair`
-            : 'Paid in full'}
+            : result.paidTotal > 0
+              ? 'Paid in full'
+              : 'Nothing left to pay'}
         </p>
       </div>
       <div className="grid w-full max-w-[260px] gap-2">

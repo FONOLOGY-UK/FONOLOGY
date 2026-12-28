@@ -68,6 +68,8 @@ function toApiJob(row: Record<string, unknown>) {
     paymentStatus: row.payment_status,
     quotedPrice: row.quoted_price,
     depositAmount: row.deposit_amount,
+    // 0133 — let off at the till; what is owed is the price less this and the payments.
+    discountAmount: row.discount_amount ?? 0,
     revisedQuote: row.revised_quote,
     revisedQuoteApprovedBy: row.revised_quote_approved_by,
     revisedQuoteApprovedAt: row.revised_quote_approved_at,
@@ -797,7 +799,7 @@ jobsRouter.post(
           reference: info.reference,
           attempted: body.amount,
           newTotal: info.paidTotal + body.amount,
-          target: info.target ?? 0,
+          target: (info.target ?? 0) - info.discount,
         }),
       });
     }

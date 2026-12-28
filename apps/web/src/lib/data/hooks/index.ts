@@ -143,6 +143,7 @@ export {
   useSetStaffPin,
   useSetOwnIdleLock,
   useSetOwnTillFolder,
+  useSetOwnInventoryPageSize,
 } from './use-auth';
 export {
   usePromotions,
@@ -171,6 +172,8 @@ export {
   useSaveRepairType,
   useDeleteRepairType,
   useDevicePrices,
+  usePriceProducts,
+  useRepairPriceLinks,
   useAdminRepairSubTypes,
   useSaveRepairSubType,
   useDeleteRepairSubType,

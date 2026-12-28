@@ -23,6 +23,30 @@ export const deviceSchema = z.object({
 });
 export type Device = z.infer<typeof deviceSchema>;
 
+/** An Inventory product a repair price can follow (0134), as the price box shows it. */
+export const priceProductSchema = z.object({
+  productId: idSchema,
+  /** Null for a product with no variations. */
+  variantId: idSchema.nullable(),
+  name: z.string(),
+  barcode: z.string().nullable(),
+  /** What a repair linked to it charges: the highest of the shops' prices. Null = no price yet. */
+  price: moneySchema.nullable(),
+  /** Every shop has retired it; its last price still applies. */
+  retired: z.boolean(),
+  shops: z.array(z.object({ name: z.string(), price: moneySchema })),
+  /** Search results only: the text searched for is one of its barcodes, whole. */
+  exact: z.boolean().optional(),
+});
+export type PriceProduct = z.infer<typeof priceProductSchema>;
+
+/** The repairs whose price follows a product; `options` names the variation, null = the product. */
+export const repairPriceLinkSchema = z.object({
+  label: z.string(),
+  options: z.record(z.string()).nullable(),
+});
+export type RepairPriceLink = z.infer<typeof repairPriceLinkSchema>;
+
 /**
  * One price on a device's price list (0109): a repair at one sub-type, or a
  * Diagnosis-only repair's flat price (`subTypeId` null). A repair or sub-type with no entry is
@@ -32,11 +56,23 @@ export const devicePriceSchema = z.object({
   repairTypeId: idSchema,
   subTypeId: idSchema.nullable(),
   price: moneySchema,
+  /** Set = the price follows this Inventory product; null = typed by hand. */
+  product: priceProductSchema.nullable().default(null),
 });
 export type DevicePrice = z.infer<typeof devicePriceSchema>;
 
+/** A price as saved. With `productId` the server reads the price from that product itself. */
+export const devicePriceInputSchema = z.object({
+  repairTypeId: idSchema,
+  subTypeId: idSchema.nullable(),
+  price: moneySchema,
+  productId: idSchema.nullable().optional(),
+  variantId: idSchema.nullable().optional(),
+});
+export type DevicePriceInput = z.infer<typeof devicePriceInputSchema>;
+
 /**
- * Admin CRUD shape. A device's prices are typed in by hand (the old multiplier is gone); they are
+ * Admin CRUD shape. A device's prices are typed in, or linked to Inventory products; they are
  * read separately (`getDevicePrices`) and saved with the device.
  */
 export const adminDeviceInputSchema = z.object({
@@ -44,7 +80,7 @@ export const adminDeviceInputSchema = z.object({
   brand: deviceBrandSchema,
   isActive: z.boolean(),
   /** Present = replaces the device's whole price list. */
-  prices: z.array(devicePriceSchema).optional(),
+  prices: z.array(devicePriceInputSchema).optional(),
 });
 export type AdminDeviceInput = z.infer<typeof adminDeviceInputSchema>;
 

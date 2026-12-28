@@ -49,6 +49,8 @@ export interface ApiAuthUser {
    * Present only for staff. The category the till opens on for them (0125); null = All.
    */
   posDefaultCategoryId?: string | null;
+  /** Present only for staff. Rows per page in Inventory (0134): 0 = All, null = never chosen. */
+  inventoryPageSize?: number | null;
   /**
    * Present only for staff. True until they set their own PIN; the API refuses their writes until
    * then (middleware/auth.ts blockWritesUntilPinSet).
@@ -65,6 +67,7 @@ export interface StaffAuthRow {
   idle_lock_minutes: number | null;
   shop_id?: string | null;
   pos_default_category_id?: string | null;
+  inventory_page_size?: number | null;
 }
 
 /**
@@ -111,6 +114,7 @@ export function staffAuthUser(
     posOnly: session.posOnly ?? false,
     idleLockMinutes: staff.idle_lock_minutes ?? null,
     posDefaultCategoryId: staff.pos_default_category_id ?? null,
+    inventoryPageSize: staff.inventory_page_size ?? null,
     needsPin: !session.hasPin,
   };
 }
@@ -172,6 +176,7 @@ export async function resolveSession(req: Request, res: Response): Promise<ApiAu
         idle_lock_minutes: row.staff_idle_lock_minutes,
         shop_id: row.staff_shop_id,
         pos_default_category_id: row.staff_pos_default_category_id,
+        inventory_page_size: row.staff_inventory_page_size,
       },
       (row.staff_permissions ?? []) as Permission[],
       {

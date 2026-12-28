@@ -16,6 +16,7 @@ import {
   unlockBodySchema,
   idleLockBodySchema,
   tillFolderBodySchema,
+  inventoryPageSizeBodySchema,
   staffSwitchBodySchema,
 } from '../schemas.js';
 
@@ -72,6 +73,7 @@ staffRouter.post('/signin', async (req, res) => {
       'is_active',
       'idle_lock_minutes',
       'pos_default_category_id',
+      'inventory_page_size',
       'shop_id',
       'pin_hash',
     ])
@@ -207,6 +209,21 @@ staffRouter.post('/me/till-folder', requireStaff, async (req, res) => {
       .execute(),
   );
   if (error) return res.status(500).json({ error: 'Could not save your default tab.' });
+  return res.status(204).end();
+});
+
+/** The caller's own rows per page in Inventory (0134). Self-scoped like the two above; 0 = All. */
+staffRouter.post('/me/inventory-page-size', requireStaff, async (req, res) => {
+  const parsed = inventoryPageSizeBodySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Choose 10, 25, 50, 100 or All.' });
+  const { error } = await attempt(() =>
+    db
+      .updateTable('staff')
+      .set({ inventory_page_size: parsed.data.pageSize })
+      .where('id', '=', req.user!.id)
+      .execute(),
+  );
+  if (error) return res.status(500).json({ error: 'Could not save your page size.' });
   return res.status(204).end();
 });
 
@@ -392,6 +409,7 @@ staffRouter.post('/session/switch', requireStaff, async (req, res) => {
       'pin_hash',
       'idle_lock_minutes',
       'pos_default_category_id',
+      'inventory_page_size',
       'shop_id',
     ])
     .where('id', '=', staffId)

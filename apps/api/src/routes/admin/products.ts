@@ -35,6 +35,7 @@ import { shopToday } from '../../lib/shopDay.js';
 import { loadStockTake, type SupplierChoice } from '../../lib/stockTake.js';
 import { canRead, canWrite, readShop, writeShop } from '../../lib/shopScope.js';
 import { canSeeCosts } from '../../lib/costs.js';
+import { repairsPricedBy } from '../../lib/repairPriceLinks.js';
 import {
   resolveSupplierId,
   addVariationRows,
@@ -627,6 +628,18 @@ router.get(
     const signedUrl = await signBuyInFormUrl(path);
     if (!signedUrl) return res.status(500).json({ error: 'Could not generate a download link.' });
     return res.json({ signedUrl, filename: buyInFormDisplayName(path) });
+  },
+);
+
+/** The repairs whose price follows this product (0134), for the note beside its selling price. */
+router.get(
+  '/products/:id/repair-links',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const product = await productForRequest(req, req.params.id);
+    if (!product) return res.status(404).json({ error: 'Product not found.' });
+    return res.json(await repairsPricedBy(product.id));
   },
 );
 

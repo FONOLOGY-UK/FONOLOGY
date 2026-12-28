@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -26,6 +26,8 @@ import {
   useMarkProductReviewed,
   useMarkProductsReviewed,
   useLookupBarcode,
+  useSession,
+  useSetOwnInventoryPageSize,
 } from '@/lib/data/hooks';
 import { useBarcodeScan } from '@/lib/scanner/use-barcode-scan';
 import { can } from '@/lib/permissions.config';
@@ -47,6 +49,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/select';
+import { toast } from '@/lib/stores/toast.store';
 import { DataTable } from '@/components/admin/data-table';
 import { PageHeader } from '@/components/admin/page-header';
 import { RowActionsMenu, type RowAction } from '@/components/admin/row-actions-menu';
@@ -82,6 +85,9 @@ const ProductDialog = dynamic(() => import('./product-dialog').then((m) => m.Pro
 const rowMatchesSearch = (p: AdminProduct, query: string) =>
   JSON.stringify(p).toLowerCase().includes(query);
 
+/** Until someone picks their own (0134). */
+const DEFAULT_PAGE_SIZE = 25;
+
 const isUnreviewed = (p: AdminProduct) => p.needsReview === true && p.isActive !== false;
 
 type StockFilter = 'all' | 'low' | 'out' | 'retired' | 'unreviewed';
@@ -113,14 +119,14 @@ export function InventoryView({
   // that list at all (see the hook's own comment), so summing here would
   // silently under-count every variant-enabled product.
   const { data: inventorySummary, isPending: summaryPending } = useInventorySummary();
-  const adjustStock = useAdjustStock();
+  const { mutate: adjustStock } = useAdjustStock();
   const deleteProduct = useDeleteProduct();
-  const restoreProduct = useRestoreProduct();
-  const markReviewed = useMarkProductReviewed();
+  const { mutate: restoreProduct, isPending: restoring } = useRestoreProduct();
+  const { mutate: markReviewed, isPending: marking } = useMarkProductReviewed();
   const markManyReviewed = useMarkProductsReviewed();
   const discardCopy = useDiscardUnsavedCopy();
   const { data: categories } = useAdminCategories();
-  const enqueuePrint = useEnqueuePrintJob();
+  const { mutate: enqueuePrint, isPending: printing } = useEnqueuePrintJob();
 
   const [filter, setFilter] = useState<StockFilter>(initialFilter);
   const [categoryId, setCategoryId] = useState('');
@@ -144,6 +150,20 @@ export function InventoryView({
      Here a scan filters the table to the scanned product rather than adding
      it to anything — same capture mechanism, different destination. */
   const [search, setSearch] = useState('');
+  // Rows per page belong to the person, not the PC (Dec 2026 #11): saved on their account. The
+  // choice shows at once, and only for whoever made it, as the till's PIN swaps people in place.
+  const { data: session } = useSession();
+  const savePageSize = useSetOwnInventoryPageSize();
+  const [chosenSize, setChosenSize] = useState<{ by: string; size: number } | null>(null);
+  const me = session?.id ?? '';
+  const pageSize =
+    (chosenSize?.by === me ? chosenSize.size : session?.inventoryPageSize) ?? DEFAULT_PAGE_SIZE;
+  const choosePageSize = (size: number) => {
+    setChosenSize({ by: me, size });
+    savePageSize.mutate(size, {
+      onError: () => toast('Your page size was not saved. Choose it again.'),
+    });
+  };
   const [scanResult, setScanResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const lookupBarcode = useLookupBarcode();
@@ -233,7 +253,9 @@ export function InventoryView({
   const outCount = live?.filter((p) => p.stockQty === 0).length ?? 0;
   const retiredCount = narrowed?.filter(isRetired).length ?? 0;
   const unreviewedCount = narrowed?.filter(isUnreviewed).length ?? 0;
-  const searching = search.trim() !== '';
+  // The list follows the box a moment later (see DataTable), so typing never waits for it.
+  const listSearch = useDeferredValue(search);
+  const searching = listSearch.trim() !== '';
 
   const filtered = useMemo(() => {
     if (!narrowed || !live) return undefined;
@@ -249,9 +271,9 @@ export function InventoryView({
   // table's own match so the two always agree.
   const unreviewedShown = useMemo(() => {
     if (filter !== 'unreviewed' || !filtered) return [];
-    const query = search.trim().toLowerCase();
+    const query = listSearch.trim().toLowerCase();
     return query ? filtered.filter((p) => rowMatchesSearch(p, query)) : filtered;
-  }, [filter, filtered, search]);
+  }, [filter, filtered, listSearch]);
   // Ticks only count while their product is on show, so nothing moves that staff cannot see.
   const tickedShown = useMemo(
     () => unreviewedShown.filter((p) => ticked.has(p.id)),
@@ -400,7 +422,7 @@ export function InventoryView({
               <StepButton
                 label={`One less ${p.name}`}
                 disabled={p.stockQty === 0}
-                onClick={() => adjustStock.mutate({ id: p.id, delta: -1 })}
+                onClick={() => adjustStock({ id: p.id, delta: -1 })}
               >
                 <Minus className="size-3.5" aria-hidden="true" />
               </StepButton>
@@ -418,7 +440,7 @@ export function InventoryView({
               </span>
               <StepButton
                 label={`One more ${p.name}`}
-                onClick={() => adjustStock.mutate({ id: p.id, delta: 1 })}
+                onClick={() => adjustStock({ id: p.id, delta: 1 })}
               >
                 <Plus className="size-3.5" aria-hidden="true" />
               </StepButton>
@@ -475,9 +497,9 @@ export function InventoryView({
             actions.push({
               label: 'Print shelf label',
               icon: <Printer />,
-              disabled: enqueuePrint.isPending,
+              disabled: printing,
               onClick: () =>
-                enqueuePrint.mutate({
+                enqueuePrint({
                   kind: 'shelf_label',
                   entityId: p.id,
                   dedupeKey: `shelf-label-${p.id}-${Date.now()}`,
@@ -500,8 +522,8 @@ export function InventoryView({
             actions.push({
               label: 'Restore',
               icon: <RotateCcw />,
-              disabled: restoreProduct.isPending,
-              onClick: () => restoreProduct.mutate(p.id),
+              disabled: restoring,
+              onClick: () => restoreProduct(p.id),
             });
           } else {
             actions.push({
@@ -520,8 +542,8 @@ export function InventoryView({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={markReviewed.isPending}
-                  onClick={() => markReviewed.mutate(p.id)}
+                  disabled={marking}
+                  onClick={() => markReviewed(p.id)}
                   aria-label={`Mark ${p.name} as reviewed`}
                   title="Mark as reviewed — moves it into Inventory"
                 >
@@ -534,7 +556,18 @@ export function InventoryView({
         },
       },
     ],
-    [adjustStock, enqueuePrint, filter, hideCosts, markReviewed, restoreProduct, ticked],
+    [
+      adjustStock,
+      enqueuePrint,
+      printing,
+      filter,
+      hideCosts,
+      markReviewed,
+      marking,
+      restoreProduct,
+      restoring,
+      ticked,
+    ],
   );
 
   return (
@@ -642,7 +675,8 @@ export function InventoryView({
         globalFilterFn={rowMatchesSearch}
         resetKey={`${filter}:${categoryId}:${supplierValue(supplier)}`}
         searchPlaceholder="Search product, supplier, barcode…"
-        pageSize={12}
+        pageSize={pageSize}
+        onPageSizeChange={choosePageSize}
         empty={{
           title: filter === 'all' && !isNarrowed ? 'No products yet' : 'Nothing here',
           description: isNarrowed
@@ -805,7 +839,7 @@ export function InventoryView({
           }}
           onSaved={() => {
             if (!freshCopy.current) return;
-            markReviewed.mutate(freshCopy.current);
+            markReviewed(freshCopy.current);
             freshCopy.current = null;
           }}
           product={editing}

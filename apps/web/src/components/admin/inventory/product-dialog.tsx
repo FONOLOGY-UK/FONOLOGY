@@ -38,6 +38,7 @@ import { Field } from '@/components/admin/field';
 import { RichTextEditor, htmlToText, sanitizeHtml } from '@/components/admin/rich-text';
 import { CategoryDialog } from './category-dialog';
 import { ImageCropDialog } from './image-crop-dialog';
+import { RepairPriceNote } from './repair-price-note';
 import { VariationsManager } from './variations-manager';
 import {
   linesToPrint,
@@ -981,6 +982,7 @@ export function ProductDialog({
 
             {hasVariants ? null : (
               <>
+                {product ? <RepairPriceNote productId={product.id} /> : null}
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Field
                     label="Selling price (£)"
@@ -1180,6 +1182,7 @@ export function ProductDialog({
               </p>
               {hasVariants && product ? (
                 <div className="mt-4">
+                  <RepairPriceNote productId={product.id} />
                   <VariationsManager product={product} canSeeCosts={canSeeCosts} />
                   {variationError ? (
                     <p role="alert" className="text-red-deep mt-2 text-xs font-semibold">

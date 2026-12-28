@@ -73,7 +73,8 @@ export async function repairTotals(from: string, to: string, shopId: string | nu
   const { rows } = await sql<{ revenue: number; cost: number; jobs: number }>`
     select coalesce(sum(amount), 0)::integer as revenue,
            coalesce(sum(cost), 0)::integer as cost,
-           (count(distinct reference) filter (where amount > 0))::integer as jobs
+           -- £0 is a repair a discount settled (0133).
+           (count(distinct reference) filter (where amount >= 0))::integer as jobs
     from public.transactions
     where stream = 'repair'
       and public.shop_day(at) between ${from}::date and ${to}::date
@@ -167,7 +168,11 @@ export async function soldItems(from: string, to: string, shopId: string | null)
              (x.kind = 'payment' and (
                coalesce(j.revised_quote::integer, j.quoted_price::integer, 0) = 0
                or coalesce((
-                 select sum(amount::integer) from public.job_payments
+                 select sum(amount::integer) from (
+                   select job_id, amount, at from public.job_payments
+                   union all
+                   select job_id, amount, at from public.job_discounts
+                 ) settled
                  where job_id = j.id and public.shop_day(at) <= ${to}::date
                ), 0) < coalesce(j.revised_quote::integer, j.quoted_price::integer, 0)
              )) as "partPaid",
@@ -176,11 +181,12 @@ export async function soldItems(from: string, to: string, shopId: string | null)
                where l.job_id = j.id and ${noCost(sql`l.cost_pending`, sql`l.unit_cost`)}
              ), 0)::integer else 0 end as "costMissing"
       from (
-        select coalesce(jp.job_id, r.job_id) as job_id,
+        select coalesce(jp.job_id, d.job_id, r.job_id) as job_id,
                case when r.id is null then 'payment' else 'refund' end as kind,
                max(t.at) as at, sum(t.amount)::integer as value, sum(t.cost)::integer as cost
         from public.transactions t
         left join public.job_payments jp on jp.id = t.id
+        left join public.job_discounts d on d.id = t.id
         left join public.refunds r on r.id = t.id
         where t.stream = 'repair' and ${inRange('t.at', 't.shop_id')}
         group by 1, 2

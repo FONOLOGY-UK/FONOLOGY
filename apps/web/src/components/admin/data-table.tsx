@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -16,10 +16,16 @@ import {
 import { AlertTriangle, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/shared/empty-state';
 import { cn } from '@/lib/utils';
 import { useShopSelection } from '@/lib/stores/shop.store';
+
+/** The page sizes a list can offer; 0 = All. */
+const PAGE_SIZES = [10, 25, 50, 100, 0];
+/** "All", as a number the table's paging arithmetic can use. */
+const ALL_ROWS = 1_000_000;
 
 /**
  * THE admin table. Every list in the back office renders through this one
@@ -41,7 +47,8 @@ export function DataTable<TData>({
   globalFilterFn,
   empty,
   toolbar,
-  pageSize = 10,
+  pageSize: pageSizeProp = 10,
+  onPageSizeChange,
   onRowClick,
   rowClassName,
   search,
@@ -63,7 +70,10 @@ export function DataTable<TData>({
   empty: { title: string; description?: string; action?: ReactNode };
   /** Filter chips etc., rendered beside the search box. */
   toolbar?: ReactNode;
+  /** Rows per page; 0 = all of them. */
   pageSize?: number;
+  /** Pass it to offer the "Per page" choice in the footer; the caller remembers the answer. */
+  onPageSizeChange?: (pageSize: number) => void;
   onRowClick?: (row: TData) => void;
   rowClassName?: (row: TData) => string | undefined;
   /**
@@ -86,6 +96,7 @@ export function DataTable<TData>({
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [internalFilter, setInternalFilter] = useState('');
+  const pageSize = pageSizeProp || ALL_ROWS;
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize });
   const searchRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -93,7 +104,10 @@ export function DataTable<TData>({
 
   // Controlled when the caller supplies both props, uncontrolled otherwise.
   const isControlled = search !== undefined && onSearchChange !== undefined;
-  const globalFilter = isControlled ? search : internalFilter;
+  const typedFilter = isControlled ? search : internalFilter;
+  // The box shows each letter at once and the list catches up after it: with "All" chosen there can
+  // be thousands of rows, and typing must not wait for them.
+  const globalFilter = useDeferredValue(typedFilter);
   const setGlobalFilter = isControlled ? onSearchChange : setInternalFilter;
 
   // "/" focuses search — unless the user is already typing somewhere.
@@ -124,7 +138,7 @@ export function DataTable<TData>({
     state: {
       sorting,
       globalFilter,
-      pagination: server ? { pageIndex: server.pageIndex, pageSize } : pagination,
+      pagination: { pageIndex: server ? server.pageIndex : pagination.pageIndex, pageSize },
     },
     manualPagination: !!server,
     manualFiltering: !!server,
@@ -135,7 +149,7 @@ export function DataTable<TData>({
     // TanStack hands back either a value or an updater function; the
     // controlled callback only takes a value, so resolve it here.
     onGlobalFilterChange: (updater: Updater<string>) =>
-      setGlobalFilter(typeof updater === 'function' ? updater(globalFilter) : updater),
+      setGlobalFilter(typeof updater === 'function' ? updater(typedFilter) : updater),
     globalFilterFn: (row: Row<TData>, _columnId, value: string) => {
       const query = value.trim().toLowerCase();
       if (!query) return true;
@@ -156,9 +170,9 @@ export function DataTable<TData>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalFilter]);
 
-  // Switching shop (top-left "Viewing"), tab or category is a different list: start it on page 1.
+  // Switching shop (top-left "Viewing"), tab, category or page size is a different list: start it on page 1.
   // The first run is skipped so a page opened mid-list is not touched.
-  const listKey = `${shopSelection ?? ''}|${resetKey ?? ''}`;
+  const listKey = `${shopSelection ?? ''}|${resetKey ?? ''}|${pageSize}`;
   const lastList = useRef(listKey);
   useEffect(() => {
     if (lastList.current === listKey) return;
@@ -201,7 +215,7 @@ export function DataTable<TData>({
               />
               <Input
                 ref={searchRef}
-                value={globalFilter}
+                value={typedFilter}
                 onChange={(e) => setGlobalFilter(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="h-9 pl-9"
@@ -306,36 +320,46 @@ export function DataTable<TData>({
               </tr>
             ) : (
               rows.map((row) => (
-                <tr
+                <BodyRow
                   key={row.id}
-                  className={cn(
-                    'border-line border-b transition-colors last:border-0',
-                    onRowClick && 'hover:bg-paper-2/40 cursor-pointer',
-                    rowClassName?.(row.original),
-                  )}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="px-2 py-2.5 align-middle [overflow-wrap:break-word]"
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
-                </tr>
+                  row={row}
+                  original={row.original}
+                  columns={columns}
+                  onRowClick={onRowClick}
+                  className={rowClassName?.(row.original)}
+                />
               ))
             )}
           </tbody>
         </table>
       </div>
 
-      {!isLoading && !isError && filteredCount > pageSize ? (
-        <div className="border-line flex items-center justify-between border-t px-3 py-2">
+      {!isLoading &&
+      !isError &&
+      (filteredCount > pageSize || (onPageSizeChange && filteredCount > 0)) ? (
+        <div className="border-line flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
           <p className="text-muted tabular text-xs">
             {rangeStart}–{rangeEnd} of {filteredCount}
           </p>
           <div className="flex items-center gap-1">
+            {onPageSizeChange ? (
+              <label className="text-muted mr-2 flex items-center gap-2 text-xs">
+                Per page
+                <span className="w-20">
+                  <Select
+                    className="text-ink h-8 text-xs"
+                    value={pageSizeProp}
+                    onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size || 'All'}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+              </label>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -361,4 +385,40 @@ export function DataTable<TData>({
       ) : null}
     </div>
   );
+}
+
+/** One row, drawn again only when its own data (or the columns) changed. */
+const BodyRow = memo(
+  function BodyRow<TData>({ row, original, onRowClick, className }: BodyRowProps<TData>) {
+    return (
+      <tr
+        className={cn(
+          'border-line border-b transition-colors last:border-0',
+          onRowClick && 'hover:bg-paper-2/40 cursor-pointer',
+          className,
+        )}
+        onClick={onRowClick ? () => onRowClick(original) : undefined}
+      >
+        {row.getVisibleCells().map((cell) => (
+          <td key={cell.id} className="px-2 py-2.5 align-middle [overflow-wrap:break-word]">
+            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          </td>
+        ))}
+      </tr>
+    );
+  },
+  (a, b) =>
+    a.original === b.original &&
+    a.columns === b.columns &&
+    a.onRowClick === b.onRowClick &&
+    a.className === b.className,
+) as <TData>(props: BodyRowProps<TData>) => ReactNode;
+
+interface BodyRowProps<TData> {
+  row: Row<TData>;
+  original: TData;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  columns: ColumnDef<TData, any>[];
+  onRowClick?: (row: TData) => void;
+  className?: string;
 }

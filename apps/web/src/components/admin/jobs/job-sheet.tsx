@@ -457,6 +457,14 @@ function PaymentsPanel({ job }: { job: Job }) {
         <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">Paid</p>
         <p className="tabular text-ink text-sm font-bold">{formatGBP(outstandingInfo.paidTotal)}</p>
       </div>
+      {outstandingInfo.discount > 0 ? (
+        <div className="flex items-baseline justify-between">
+          <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">Discount</p>
+          <p className="tabular text-red-deep text-sm font-bold">
+            −{formatGBP(outstandingInfo.discount)}
+          </p>
+        </div>
+      ) : null}
       {outstanding != null ? (
         <div className="flex items-baseline justify-between">
           <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">
@@ -471,7 +479,9 @@ function PaymentsPanel({ job }: { job: Job }) {
       )}
 
       {outstanding != null && outstanding <= 0 ? (
-        <p className="text-success text-xs font-semibold">Paid in full.</p>
+        <p className="text-success text-xs font-semibold">
+          {outstandingInfo.paidTotal > 0 ? 'Paid in full.' : 'Nothing left to pay.'}
+        </p>
       ) : outstanding != null && job.status !== 'cancelled' ? (
         <>
           {/* Every repair payment goes through the till — the same checkout as a sale, with split

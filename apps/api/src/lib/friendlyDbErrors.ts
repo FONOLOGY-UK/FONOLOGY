@@ -42,7 +42,7 @@ export function formatJobPaymentOverrun(args: {
 }): string {
   return (
     `Paying ${formatPence(args.attempted)} would take ${args.reference} to ` +
-    `${formatPence(args.newTotal)} — more than its ${formatPence(args.target)} price.`
+    `${formatPence(args.newTotal)} — more than the ${formatPence(args.target)} there is to pay.`
   );
 }
 

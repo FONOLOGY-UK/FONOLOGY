@@ -370,6 +370,26 @@ export function useDevicePrices(deviceId: Id | null | undefined) {
   });
 }
 
+/** Products to link a repair price to, by name or barcode. Always asked fresh: prices move. */
+export function usePriceProducts(query: string) {
+  return useQuery({
+    queryKey: queryKeys.priceProducts(query),
+    queryFn: () => dataAdapter.searchPriceProducts(query),
+    enabled: query.length >= 2,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** The repairs whose price follows a product, for the note beside its selling price. */
+export function useRepairPriceLinks(productId: Id) {
+  return useQuery({
+    queryKey: queryKeys.repairPriceLinks(productId),
+    queryFn: () => dataAdapter.getRepairPriceLinks(productId),
+    staleTime: 0,
+  });
+}
+
 export function useAdminRepairSubTypes() {
   return useQuery({
     queryKey: queryKeys.adminRepairSubTypes,

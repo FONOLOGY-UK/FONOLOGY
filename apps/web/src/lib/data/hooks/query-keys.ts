@@ -117,6 +117,8 @@ export const queryKeys = {
     ['admin-product-reviews', status ?? 'all'] as const,
   adminRepairSubTypes: ['admin-repair-sub-types'] as const,
   devicePrices: (deviceId: string) => ['admin-device-prices', deviceId] as const,
+  priceProducts: (query: string) => ['admin-price-products', query] as const,
+  repairPriceLinks: (productId: string) => ['admin-repair-price-links', productId] as const,
   adminDevices: ['admin-devices'] as const,
   shops: ['shops'] as const,
   adminShops: ['admin-shops'] as const,

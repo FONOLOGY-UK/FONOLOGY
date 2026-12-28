@@ -100,6 +100,7 @@ interface RepairHead {
   notes: string | null;
   technician: string | null;
   price: number;
+  discount: number;
 }
 
 export async function repairDetail(jobId: string, shopId: string | null) {
@@ -107,7 +108,8 @@ export async function repairDetail(jobId: string, shopId: string | null) {
     select j.reference, j.created_at as at, j.status::text as status, sh.name as "shopName",
            j.device_description as device, j.problem_description as fault,
            rt.name as "repairType", st.name as "partGrade", j.notes, tech.name as technician,
-           coalesce(j.revised_quote::integer, j.quoted_price::integer, 0) as price
+           coalesce(j.revised_quote::integer, j.quoted_price::integer, 0) as price,
+           j.discount_amount::integer as discount
     from public.jobs j
     left join public.repair_types rt on rt.id = j.repair_type_id
     left join public.repair_sub_types st on st.id = j.sub_type_id
@@ -136,11 +138,16 @@ export async function repairDetail(jobId: string, shopId: string | null) {
       left join public.products p on p.id = l.product_id
       left join public.product_variants v on v.id = l.variant_id
       where l.job_id = ${jobId}::uuid order by l.added_at`.execute(db),
-    sql<{ kind: string; at: string; tender: string | null; amount: number }>`
-      select kind::text as kind, at, tender::text as tender, amount::integer as amount
+    sql<{ kind: string; at: string; tender: string | null; amount: number; by: string | null }>`
+      select kind::text as kind, at, tender::text as tender, amount::integer as amount,
+             null::text as by
       from public.job_payments where job_id = ${jobId}::uuid
       union all
-      select 'refund', created_at, refund_tender::text, -amount::integer
+      select 'discount', d.at, null, -d.amount::integer, s.name
+      from public.job_discounts d left join public.staff s on s.id = d.staff_id
+      where d.job_id = ${jobId}::uuid
+      union all
+      select 'refund', created_at, refund_tender::text, -amount::integer, null
       from public.refunds where job_id = ${jobId}::uuid
       order by 2`.execute(db),
     sql<{ paid: number; refunded: number; value: number; cost: number }>`
@@ -152,9 +159,9 @@ export async function repairDetail(jobId: string, shopId: string | null) {
       left join public.refunds r on r.id = t.id
       where t.stream = 'repair'
         and (r.job_id = ${jobId}::uuid
-          or t.id in (select id from public.job_payments where job_id = ${jobId}::uuid))`.execute(
-      db,
-    ),
+          or t.id in (select id from public.job_payments where job_id = ${jobId}::uuid
+                   union all
+                   select id from public.job_discounts where job_id = ${jobId}::uuid))`.execute(db),
   ]);
 
   const total = totals.rows[0] ?? { paid: 0, refunded: 0, value: 0, cost: 0 };
@@ -167,9 +174,9 @@ export async function repairDetail(jobId: string, shopId: string | null) {
     payments: payments.rows,
     paid: total.paid,
     refunded: total.refunded,
-    // The parts come off the profit on the payment that settles the bill, so until then there is
+    // The parts come off the profit on the payment (or discount) that settles the bill, so until then there is
     // no profit to show.
-    paidInFull: job.price > 0 && total.paid >= job.price,
+    paidInFull: job.price > 0 && total.paid + job.discount >= job.price,
     cost: total.cost,
     profit: total.value - total.cost,
   };

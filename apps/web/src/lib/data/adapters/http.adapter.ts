@@ -36,6 +36,8 @@ import {
   repairSubTypeSchema,
   adminRepairSubTypeSchema,
   devicePriceSchema,
+  priceProductSchema,
+  repairPriceLinkSchema,
   repairOfferSchema,
   bookingSchema,
   adminProductSchema,
@@ -739,7 +741,12 @@ export const httpAdapter: DataAdapter = {
     };
   },
 
-  async takeJobPaymentAtTill(input: { jobId: Id; payments: SaleInput['payments'] }) {
+  async takeJobPaymentAtTill(input: {
+    jobId: Id;
+    payments: SaleInput['payments'];
+    discount: number;
+    owed: number;
+  }) {
     const res = await apiFetch('/pos/job-payments', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -1074,6 +1081,13 @@ export const httpAdapter: DataAdapter = {
     await apiFetch('/staff/me/idle-lock', {
       method: 'POST',
       body: JSON.stringify({ idleLockMinutes }),
+    });
+  },
+
+  async setOwnInventoryPageSize(pageSize: number) {
+    await apiFetch('/staff/me/inventory-page-size', {
+      method: 'POST',
+      body: JSON.stringify({ pageSize }),
     });
   },
 
@@ -1551,6 +1565,16 @@ export const httpAdapter: DataAdapter = {
 
   async deleteDevice(id: Id) {
     await apiFetch(`/admin/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async searchPriceProducts(query: string) {
+    const res = await apiFetch(`/admin/devices/price-products${toQuery({ q: query })}`);
+    return priceProductSchema.array().parse(await res.json());
+  },
+
+  async getRepairPriceLinks(productId: Id) {
+    const res = await apiFetch(`/admin/products/${encodeURIComponent(productId)}/repair-links`);
+    return repairPriceLinkSchema.array().parse(await res.json());
   },
 
   async getDevicePrices(id: Id) {

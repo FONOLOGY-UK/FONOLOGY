@@ -23,7 +23,12 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const PAYMENT_LABEL = { deposit: 'Deposit', balance: 'Payment', refund: 'Refund' } as const;
+const PAYMENT_LABEL = {
+  deposit: 'Deposit',
+  balance: 'Payment',
+  refund: 'Refund',
+  discount: 'Discount',
+} as const;
 
 /** Sold items → Repairs → Details: the device, the work done, the parts and the money. */
 export function RepairDetailDialog({
@@ -62,7 +67,7 @@ export function RepairDetailDialog({
 
 function RepairBody({ repair }: { repair: RepairDetail }) {
   const showCosts = useShowCosts();
-  const owed = Math.max(0, repair.price - repair.paid);
+  const owed = Math.max(0, repair.price - repair.discount - repair.paid);
   return (
     <div className="grid gap-5">
       <Facts
@@ -111,6 +116,7 @@ function RepairBody({ repair }: { repair: RepairDetail }) {
                   {' '}
                   {formatDateTime(payment.at)}
                   {payment.tender ? `, ${tenderLabel(payment.tender)}` : ''}
+                  {payment.by ? `, by ${payment.by}` : ''}
                 </span>
               </>
             }

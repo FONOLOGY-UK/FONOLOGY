@@ -208,6 +208,8 @@ export const repairDetailSchema = z.object({
   notes: z.string().nullable(),
   technician: z.string().nullable(),
   price: moneySchema,
+  /** Let off at the till (0133). */
+  discount: moneySchema.default(0),
   parts: z.array(
     z.object({
       name: z.string(),
@@ -220,10 +222,12 @@ export const repairDetailSchema = z.object({
   costMissing: z.boolean(),
   payments: z.array(
     z.object({
-      kind: z.enum(['deposit', 'balance', 'refund']),
+      kind: z.enum(['deposit', 'balance', 'refund', 'discount']),
       at: z.string(),
       tender: tenderSchema.nullable(),
       amount: moneySchema,
+      /** Who gave it — sent for a discount. */
+      by: z.string().nullable().default(null),
     }),
   ),
   paid: moneySchema,

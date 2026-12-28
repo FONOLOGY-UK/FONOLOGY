@@ -75,6 +75,8 @@ import type {
   AdminRepairSubType,
   RepairSubTypeInput,
   DevicePrice,
+  PriceProduct,
+  RepairPriceLink,
   Product,
   ProductInput,
   ProductQuery,
@@ -405,6 +407,10 @@ export interface DataAdapter {
   takeJobPaymentAtTill(input: {
     jobId: Id;
     payments: SaleInput['payments'];
+    /** Pence let off. Anyone who can take the payment can give one. */
+    discount: number;
+    /** What the ticket said the job owed; the server refuses if that has changed. */
+    owed: number;
   }): Promise<JobTillPaymentResult>;
   /** Walk-in "Add job" at the counter. Returns the job with its reference. */
   createJob(input: JobInput): Promise<Job>;
@@ -618,6 +624,8 @@ export interface DataAdapter {
   setOwnIdleLock(idleLockMinutes: number | null): Promise<void>;
   /** The caller's own default till tab (0119); `null` = All. Self-scoped server-side. */
   setOwnTillFolder(categoryId: Id | null): Promise<void>;
+  /** The caller's own rows per page in Inventory; 0 = All. */
+  setOwnInventoryPageSize(pageSize: number): Promise<void>;
 
   // ---- Pinned favourite products (Round 5 Phase 2 #3) -----------------------
   // Per-account — every method here reads/writes only the caller's own
@@ -743,6 +751,10 @@ export interface DataAdapter {
   deleteDevice(id: Id): Promise<void>;
   /** One device's repair price list (0109). */
   getDevicePrices(id: Id): Promise<DevicePrice[]>;
+  /** Products matching a name or barcode, for a repair price to follow. */
+  searchPriceProducts(query: string): Promise<PriceProduct[]>;
+  /** The repairs whose price follows this product. */
+  getRepairPriceLinks(productId: Id): Promise<RepairPriceLink[]>;
   listAdminRepairSubTypes(): Promise<AdminRepairSubType[]>;
   saveRepairSubType(input: RepairSubTypeInput & { id?: Id }): Promise<AdminRepairSubType>;
   /** Soft delete: past jobs keep it; it stops being offered anywhere. */

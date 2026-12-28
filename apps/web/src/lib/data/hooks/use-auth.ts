@@ -247,6 +247,11 @@ export function useSetOwnTillFolder() {
   );
 }
 
+/** The caller's own rows per page in Inventory (Dec 2026 #11). Refreshes the session. */
+export function useSetOwnInventoryPageSize() {
+  return useSessionMutation((pageSize: number) => dataAdapter.setOwnInventoryPageSize(pageSize));
+}
+
 export function useRequestPasswordReset() {
   return useMutation({
     mutationFn: (email: string) => dataAdapter.requestPasswordReset(email),

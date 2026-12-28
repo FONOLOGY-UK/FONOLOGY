@@ -324,9 +324,14 @@ export interface DeviceRepairPrices {
   device_id: string;
   id: Generated<string>;
   price: number;
+  /**
+   * Set = the price is this product's selling price (linked_selling_price), read each time it is needed; `price` is then only the last price known when the device was saved.
+   */
+  product_id: string | null;
   repair_type_id: string;
   sub_type_id: string | null;
   updated_at: Generated<string>;
+  variant_id: string | null;
 }
 
 export interface Devices {
@@ -399,6 +404,15 @@ export interface InventoryChangeReviews {
   status: string;
 }
 
+export interface JobDiscounts {
+  amount: number;
+  at: Generated<string>;
+  id: Generated<string>;
+  job_id: string;
+  shop_id: string;
+  staff_id: string | null;
+}
+
 export interface JobPartRemovals {
   added_at: string;
   added_by: string | null;
@@ -455,6 +469,10 @@ export interface Jobs {
   device_description: string;
   device_id: string | null;
   device_returned: boolean | null;
+  /**
+   * Sum of this job's job_discounts (0133). Kept by record_job_discount(); never set by hand.
+   */
+  discount_amount: Generated<number>;
   email: string | null;
   id: Generated<string>;
   /**
@@ -1243,6 +1261,10 @@ export interface Staff {
    */
   idle_lock_minutes: number | null;
   /**
+   * Rows per page this person chose in Inventory; 0 = All, NULL = never chosen.
+   */
+  inventory_page_size: number | null;
+  /**
    * Staff are deactivated, never deleted — their name is attached to historical records.
    */
   is_active: Generated<boolean>;
@@ -1436,6 +1458,7 @@ export interface DB {
   goods_in_barcodes: GoodsInBarcodes;
   inventory_change_log: InventoryChangeLog;
   inventory_change_reviews: InventoryChangeReviews;
+  job_discounts: JobDiscounts;
   job_part_removals: JobPartRemovals;
   job_parts: JobParts;
   job_payments: JobPayments;

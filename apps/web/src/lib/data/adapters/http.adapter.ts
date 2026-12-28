@@ -36,6 +36,8 @@ import {
   repairSubTypeSchema,
   adminRepairSubTypeSchema,
   devicePriceSchema,
+  priceProductSchema,
+  repairPriceLinkSchema,
   repairOfferSchema,
   bookingSchema,
   adminProductSchema,
@@ -78,6 +80,8 @@ import {
   shopDetailsSchema,
   analyticsSummarySchema,
   soldItemsSchema,
+  counterSaleDetailSchema,
+  repairDetailSchema,
   transactionSchema,
   labelTemplateSchema,
   reviewSchema,
@@ -680,6 +684,16 @@ export const httpAdapter: DataAdapter = {
     return soldItemsSchema.parse(await res.json());
   },
 
+  async getCounterSale(id: Id) {
+    const res = await apiFetch(`/reports/counter-sales/${encodeURIComponent(id)}`);
+    return counterSaleDetailSchema.parse(await res.json());
+  },
+
+  async getRepairDetail(jobId: Id) {
+    const res = await apiFetch(`/reports/repairs/${encodeURIComponent(jobId)}`);
+    return repairDetailSchema.parse(await res.json());
+  },
+
   // The 4-status Job schema that blocked this is gone — the types now use the
   // API's own seven statuses and field names verbatim, so these parse.
   async listJobs() {
@@ -727,7 +741,12 @@ export const httpAdapter: DataAdapter = {
     };
   },
 
-  async takeJobPaymentAtTill(input: { jobId: Id; payments: SaleInput['payments'] }) {
+  async takeJobPaymentAtTill(input: {
+    jobId: Id;
+    payments: SaleInput['payments'];
+    discount: number;
+    owed: number;
+  }) {
     const res = await apiFetch('/pos/job-payments', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -1062,6 +1081,13 @@ export const httpAdapter: DataAdapter = {
     await apiFetch('/staff/me/idle-lock', {
       method: 'POST',
       body: JSON.stringify({ idleLockMinutes }),
+    });
+  },
+
+  async setOwnInventoryPageSize(pageSize: number) {
+    await apiFetch('/staff/me/inventory-page-size', {
+      method: 'POST',
+      body: JSON.stringify({ pageSize }),
     });
   },
 
@@ -1541,6 +1567,16 @@ export const httpAdapter: DataAdapter = {
     await apiFetch(`/admin/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  async searchPriceProducts(query: string) {
+    const res = await apiFetch(`/admin/devices/price-products${toQuery({ q: query })}`);
+    return priceProductSchema.array().parse(await res.json());
+  },
+
+  async getRepairPriceLinks(productId: Id) {
+    const res = await apiFetch(`/admin/products/${encodeURIComponent(productId)}/repair-links`);
+    return repairPriceLinkSchema.array().parse(await res.json());
+  },
+
   async getDevicePrices(id: Id) {
     const res = await apiFetch(`/admin/devices/${encodeURIComponent(id)}/prices`);
     return devicePriceSchema.array().parse(await res.json());
@@ -1730,6 +1766,21 @@ export const httpAdapter: DataAdapter = {
         search: query.search,
         type: query.type,
         review: query.review,
+      })}`,
+    );
+    return res.blob();
+  },
+
+  async getStockTakePdf(filter) {
+    const res = await apiFetch(
+      `/admin/inventory/stock-take${toQuery({
+        category: filter.categoryId || undefined,
+        supplier: filter.supplier.kind === 'name' ? filter.supplier.name : undefined,
+        supplierIs:
+          filter.supplier.kind === 'none' || filter.supplier.kind === 'local'
+            ? filter.supplier.kind
+            : undefined,
+        shop: filter.shopId || undefined,
       })}`,
     );
     return res.blob();

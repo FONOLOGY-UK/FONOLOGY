@@ -29,6 +29,25 @@ export function useSoldItems(query: AnalyticsQuery, enabled: boolean) {
     queryKey: queryKeys.soldItems(query),
     queryFn: () => dataAdapter.getSoldItems(query),
     enabled,
+    placeholderData: (previous) => previous, // changing the dates keeps the old list up
+  });
+}
+
+/** One till sale or refund in full, fetched when its Details pop-up opens. */
+export function useCounterSale(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.counterSale(id ?? ''),
+    queryFn: () => dataAdapter.getCounterSale(id!),
+    enabled: id !== null,
+  });
+}
+
+/** One repair in full, fetched when its Details pop-up opens. */
+export function useRepairDetail(jobId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.repairDetail(jobId ?? ''),
+    queryFn: () => dataAdapter.getRepairDetail(jobId!),
+    enabled: jobId !== null,
   });
 }
 

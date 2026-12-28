@@ -81,3 +81,8 @@ export function shopDayRangeUtc(from: string, to: string): { start: string; endE
   const dayAfter = new Date(Date.UTC(y!, (m ?? 1) - 1, (d ?? 1) + 1)).toISOString().slice(0, 10);
   return { start: start.toISOString(), endExclusive: londonDayStart(dayAfter).toISOString() };
 }
+
+/** The shop's trading day at `now` (YYYY-MM-DD), the same answer as `public.shop_day(now())`. */
+export function shopToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: LONDON }).format(now);
+}

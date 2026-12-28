@@ -1,4 +1,4 @@
-import { db, rpc } from './db.js';
+import { db } from './db.js';
 import { findRule } from './promoPricing.js';
 import { loadPromoRules } from './promotions.js';
 import { isUuid } from './uuid.js';
@@ -7,6 +7,8 @@ import { loadTypes, variationLabel, type Options } from './variations.js';
 import { pettyCashDay } from './pettyCash.js';
 import { computeExpectedCash } from './cashDrawer.js';
 import { cardMachineName, cardMachinesDay, storedCardMachines } from './cardMachines.js';
+import { dayReportLines, refundsByMethod, type DayReportLine } from './dayReport.js';
+import { todayReport } from './todayReport.js';
 
 /**
  * Building the frozen payload for a print job.
@@ -326,6 +328,11 @@ export interface DayReportPayload {
     counted: number | null;
     reason: string | null;
   }[];
+  /**
+   * The whole paper below the heading, ready to print (lib/dayReport.ts). An agent from before it exists
+   * ignores this and lays out the figures above itself, so both have to be sent.
+   */
+  lines?: DayReportLine[];
 }
 
 export type PrintPayload =
@@ -378,6 +385,8 @@ async function buildSaleReceipt(saleId: string): Promise<SaleReceiptPayload> {
       .selectFrom('sale_payments')
       .select(['tender', 'amount', 'machine_label', 'provider_reference'])
       .where('sale_id', '=', saleId)
+      // A sale discounted to £0 is stored with a £0 cash row; "Cash £0.00" has no place on a receipt.
+      .where('amount', '>', 0)
       .orderBy('created_at')
       .execute(),
   ]);
@@ -689,7 +698,7 @@ export function resolveTarget(
  * Change request item 7 — freeze today's figures for the printed End Day
  * report.
  *
- * Reads pos_today_report(), the SAME function the "My day" panel on screen
+ * Reads todayReport(), the SAME figures the "My day" panel on screen
  * reads. That is the whole design: the panel and the paper cannot disagree
  * about the day's takings, because there is one definition of them. The
  * doc's requirement that a later reprint show newer transactions comes free —
@@ -703,19 +712,8 @@ async function buildDayReport(
   staffId: string | undefined,
   shopId: string | null,
 ): Promise<DayReportPayload> {
-  const data = await rpc<unknown>('pos_today_report', { p_shop_id: shopId }).catch(() => null);
-  if (!data) throw new PrintPayloadError('Could not read the day’s figures.');
-
-  const report = data as {
-    date: string;
-    total: number;
-    salesCount: number;
-    averageSale: number;
-    itemsSold?: number;
-    jobsCompleted?: number;
-    repairTakings?: number;
-    byTender: { tender: string; count: number; total: number }[];
-  };
+  const report = await todayReport(shopId).catch(() => null);
+  if (!report) throw new PrintPayloadError('Could not read the day’s figures.');
 
   let staffName: string | null = null;
   if (staffId) {
@@ -754,7 +752,7 @@ async function buildDayReport(
         }))
       : []);
 
-  return {
+  const payload: DayReportPayload = {
     version: 1,
     kind: 'day_report',
     date: report.date,
@@ -809,6 +807,8 @@ async function buildDayReport(
         }
       : {}),
   };
+  const refunds = await refundsByMethod(shopId, report.date);
+  return { ...payload, lines: dayReportLines(payload, cards, refunds) };
 }
 
 async function buildTestPrint(

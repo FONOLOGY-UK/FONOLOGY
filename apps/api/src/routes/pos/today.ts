@@ -3,6 +3,7 @@ import { requireStaff, requirePermission } from '../../middleware/auth.js';
 import { shopDayNow } from './helpers.js';
 import { createRouter } from '../../lib/router.js';
 import { readShop } from '../../lib/shopScope.js';
+import { todayReport } from '../../lib/todayReport.js';
 
 export const posTodayRouter = createRouter();
 const router = posTodayRouter;
@@ -50,9 +51,7 @@ router.get('/today', requireStaff, requirePermission('sales.today'), async (req,
 });
 
 router.get('/today/report', requireStaff, requirePermission('sales.today'), async (req, res) => {
-  const { data, error } = await attempt(() =>
-    rpc<unknown>('pos_today_report', { p_shop_id: readShop(req) }),
-  );
+  const { data, error } = await attempt(() => todayReport(readShop(req)));
   if (error) return res.status(500).json({ error: 'Could not load today’s report.' });
   return res.json(data);
 });

@@ -5,6 +5,7 @@ import { toApiSale } from './helpers.js';
 import { createRouter } from '../../lib/router.js';
 import { tillShop } from '../../lib/shopScope.js';
 import { formatSaleError } from '../../lib/friendlyDbErrors.js';
+import { formatPence } from '../../lib/money.js';
 import { priceTicket, TicketError, type PricedLine } from './pricing.js';
 
 export const posSalesRouter = createRouter();
@@ -25,8 +26,9 @@ router.post(
     const body = parsed.data;
 
     let pLines: PricedLine[];
+    let subtotal: number;
     try {
-      ({ pLines } = await priceTicket(body.lines, tillShop(req)));
+      ({ pLines, subtotal } = await priceTicket(body.lines, tillShop(req)));
     } catch (err) {
       if (err instanceof TicketError) return res.status(err.status).json({ error: err.message });
       throw err;
@@ -46,6 +48,18 @@ router.post(
       amount: p.amount,
       reference: p.reference ?? null,
     }));
+    // A discount can take the whole ticket to £0, and then there is nothing to pay. The total is worked out
+    // here, from our own prices, so an unpaid sale can't pass itself off as a free one. complete_sale()
+    // wants a payment on every sale, so a free one is recorded as £0 cash; receipts leave that line out.
+    if (pPayments.length === 0) {
+      const owed = subtotal - body.discount;
+      if (owed > 0) {
+        return res.status(409).json({
+          error: `There is still ${formatPence(owed)} to pay on this sale. If the till says there is nothing to pay, a price or offer has changed - refresh the till, then ring the sale up again.`,
+        });
+      }
+      pPayments.push({ tender: 'cash', amount: 0, reference: null });
+    }
 
     // Idempotency (0110): the till sends one key per attempt. Reserve it first - the primary key makes that
     // atomic - so a retry whose first attempt DID land returns that sale instead of making a second one.

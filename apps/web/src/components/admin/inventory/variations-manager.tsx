@@ -43,6 +43,7 @@ import { toast } from '@/lib/stores/toast.store';
 import { cn } from '@/lib/utils';
 import { VariationImagesInput } from './variation-images-input';
 import { ExtraBarcodes } from './extra-barcodes';
+import { RepairPriceNote } from './repair-price-note';
 
 /**
  * Variations of a saved product (0107, entered line by line since client changes v2, 2.6): adding
@@ -882,6 +883,7 @@ function VariationEditDialog({
         </DialogHeader>
 
         <div className="grid gap-4">
+          <RepairPriceNote productId={product.id} variations={[variant.options]} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Stock" htmlFor="ve-stock" error={errors.stock}>
               <Input
@@ -1226,6 +1228,7 @@ function BulkEditDialog({
                 .join(' · ')}
               {variants.length > 8 ? ` · and ${variants.length - 8} more` : ''}
             </p>
+            <RepairPriceNote productId={product.id} variations={variants.map((v) => v.options)} />
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Selling price (£)" htmlFor="b-price">
                 <Input

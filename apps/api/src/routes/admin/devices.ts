@@ -3,6 +3,8 @@ import type { DB } from '../../db/types.js';
 import { db, isDbError, toDbError } from '../../lib/db.js';
 import { isUuid } from '../../lib/uuid.js';
 import { requireStaff, requirePermission } from '../../middleware/auth.js';
+import { currentPrice } from '../../lib/repairPricing.js';
+import { linkedProducts, searchPriceProducts, sellingPrice } from '../../lib/repairPriceLinks.js';
 import { deviceInputBodySchema } from '../../schemas.js';
 import { createRouter } from '../../lib/router.js';
 
@@ -16,12 +18,20 @@ const router = adminDevicesRouter;
 // from both customer-facing flows at once. Soft-delete only: a device on a past booking, job or
 // sell request never disappears from that record.
 //
-// Since 0109 a device carries its own repair price list, typed by hand: one
-// price per repair per sub-type, or one flat price for a Diagnosis-only repair. A blank is "not
+// Since 0109 a device carries its own repair price list: one price per repair per sub-type, or one
+// flat price for a Diagnosis-only repair. Each is typed by hand or follows an Inventory product (0134). A blank is "not
 // offered on this device". The old price multiplier is gone. The price list is saved WITH the
 // device, in one transaction, so a device never exists with half its prices.
 
 type Executor = Kysely<DB>;
+
+interface PriceInput {
+  repairTypeId: string;
+  subTypeId: string | null;
+  price: number;
+  productId?: string | null;
+  variantId?: string | null;
+}
 
 function toApiDevice(row: { id: string; name: string; brand: string; is_active: boolean }) {
   return { id: row.id, name: row.name, brand: row.brand, isActive: row.is_active };
@@ -29,27 +39,26 @@ function toApiDevice(row: { id: string; name: string; brand: string; is_active: 
 
 async function pricesOf(deviceId: string, executor: Executor = db) {
   const rows = await executor
-    .selectFrom('device_repair_prices')
-    .select(['repair_type_id', 'sub_type_id', 'price'])
-    .where('device_id', '=', deviceId)
+    .selectFrom('device_repair_prices as p')
+    .select(['p.repair_type_id', 'p.sub_type_id', 'p.product_id', 'p.variant_id'])
+    .select(currentPrice.as('price'))
+    .where('p.device_id', '=', deviceId)
     .execute();
+  const products = await linkedProducts(rows, executor);
   return rows.map((r) => ({
     repairTypeId: r.repair_type_id,
     subTypeId: r.sub_type_id,
     price: r.price,
+    product: r.product_id ? (products.get(`${r.product_id}:${r.variant_id ?? ''}`) ?? null) : null,
   }));
 }
 
 /**
- * Replaces a device's price list with `prices` (values, never references — a list copied from
- * another device is that device's own from then on). Refuses a price for a sub-type on a
+ * Replaces a device's price list with `prices` (a list copied from another device is that device's
+ * own from then on, links to products included). Refuses a price for a sub-type on a
  * Diagnosis-only repair, or a flat price on a standard one, so the list always means one thing.
  */
-async function savePrices(
-  trx: Executor,
-  deviceId: string,
-  prices: { repairTypeId: string; subTypeId: string | null; price: number }[],
-) {
+async function savePrices(trx: Executor, deviceId: string, prices: PriceInput[]) {
   const repairIds = [...new Set(prices.map((p) => p.repairTypeId))];
   const repairs = repairIds.length
     ? await trx
@@ -75,6 +84,23 @@ async function savePrices(
     seen.add(key);
   }
 
+  // A linked price is the product's own, read here and never taken from the browser. It is kept on the
+  // row too, as the price to fall back on should the product ever have none.
+  const linked = new Map<string, number>();
+  for (const p of prices) {
+    const key = `${p.productId ?? ''}:${p.variantId ?? ''}`;
+    if (!p.productId || linked.has(key)) continue;
+    const found = await sellingPrice(p.productId, p.variantId ?? null, trx);
+    if ('error' in found) throw new PriceError(found.error);
+    const price = found.price ?? p.price;
+    if (price <= 0) {
+      throw new PriceError(
+        `${found.name} has no selling price. Set one in Inventory, or type a price instead.`,
+      );
+    }
+    linked.set(key, price);
+  }
+
   await trx.deleteFrom('device_repair_prices').where('device_id', '=', deviceId).execute();
   if (prices.length > 0) {
     await trx
@@ -84,7 +110,9 @@ async function savePrices(
           device_id: deviceId,
           repair_type_id: p.repairTypeId,
           sub_type_id: p.subTypeId,
-          price: p.price,
+          price: p.productId ? linked.get(`${p.productId}:${p.variantId ?? ''}`)! : p.price,
+          product_id: p.productId ?? null,
+          variant_id: p.productId ? (p.variantId ?? null) : null,
         })),
       )
       .execute();
@@ -109,6 +137,20 @@ router.get('/devices', requireStaff, requirePermission('inventory.manage'), asyn
   const rows = await db.selectFrom('devices').selectAll().orderBy('name').execute();
   return res.json(rows.map(toApiDevice));
 });
+
+/**
+ * The search in a repair's price box: products by name or by any of their barcodes, across the
+ * shops, each with the price a repair linked to it would charge.
+ */
+router.get(
+  '/devices/price-products',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    return res.json(q.length < 2 ? [] : await searchPriceProducts(q));
+  },
+);
 
 /** One device's price list (the edit form, and "Duplicate pricing from existing device"). */
 router.get(

@@ -42,7 +42,7 @@ export function formatJobPaymentOverrun(args: {
 }): string {
   return (
     `Paying ${formatPence(args.attempted)} would take ${args.reference} to ` +
-    `${formatPence(args.newTotal)} — more than its ${formatPence(args.target)} price.`
+    `${formatPence(args.newTotal)} — more than the ${formatPence(args.target)} there is to pay.`
   );
 }
 
@@ -147,7 +147,7 @@ export async function formatSaleError(
     const paid = Number(pay[1]);
     const total = Number(pay[2]);
     if (total <= 0) {
-      return `A sale has to cost more than ${formatPence(0)}, so a 100% discount can't go through the till.`;
+      return `This sale comes to ${formatPence(0)}, so there is nothing to pay. Take the payment off, then complete it.`;
     }
     // The till adds the ticket up itself; the server adds it up again. They only disagree when the till is
     // showing an old price or offer (changed in the dashboard while the till was open), so refreshing is the fix.

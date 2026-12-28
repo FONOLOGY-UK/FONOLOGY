@@ -67,6 +67,11 @@ export const tillFolderBodySchema = z.object({
   categoryId: z.string().uuid().nullable(),
 });
 
+/** Rows per page in Inventory for the caller (0134); 0 = All. */
+export const inventoryPageSizeBodySchema = z.object({
+  pageSize: z.union([z.literal(0), z.literal(10), z.literal(25), z.literal(50), z.literal(100)]),
+});
+
 export const scheduledPettyCashBodySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date'),
   amount: z.number().int().positive('Enter an amount'),
@@ -416,7 +421,8 @@ export const saleInputBodySchema = z.object({
     .int('Amounts are whole pence.')
     .min(0)
     .max(100_000_000, 'That amount is too large.'),
-  payments: z.array(salePaymentBodySchema).min(1),
+  /** Empty only for a sale discounted to £0; routes/pos/sales.ts refuses it on any other total. */
+  payments: z.array(salePaymentBodySchema),
   belowCostReason: z.string().trim().optional(),
   /** One per sale attempt; a repeat returns the sale already made instead of making another (0110). */
   idempotencyKey: z.string().trim().min(8).max(100).optional(),
@@ -605,11 +611,21 @@ export const jobStatusBodySchema = z.object({
   refundPayments: z.boolean().optional(),
 });
 
-/** Taking money for a repair at the till: the job, and how the customer is paying. */
-export const jobTillPaymentBodySchema = z.object({
-  jobId: z.string().uuid(),
-  payments: z.array(salePaymentBodySchema).min(1),
-});
+/**
+ * Taking money for a repair at the till: the job, how the customer is paying, and what is let off.
+ * A discount can come with no payment at all (100% off). `owed` is what the till showed when the
+ * ticket was made: if the job owes something else by now, nothing is recorded.
+ */
+export const jobTillPaymentBodySchema = z
+  .object({
+    jobId: z.string().uuid(),
+    payments: z.array(salePaymentBodySchema),
+    discount: z.number().int().nonnegative().default(0),
+    owed: z.number().int().optional(),
+  })
+  .refine((b) => b.payments.length > 0 || b.discount > 0, {
+    message: 'Add a payment or a discount.',
+  });
 
 export const jobPaymentBodySchema = z.object({
   kind: z.enum(['deposit', 'balance']),
@@ -1080,7 +1096,11 @@ export const deviceInputBodySchema = z.object({
         repairTypeId: z.string().uuid(),
         /** Null for a Diagnosis-only repair's flat price. */
         subTypeId: z.string().uuid().nullable(),
+        /** Ignored when a product is linked: the server reads that product's price itself. */
         price: z.number().int().nonnegative('A price cannot be negative'),
+        /** The Inventory product (and its variation) this price follows (0134). */
+        productId: z.string().uuid().nullish(),
+        variantId: z.string().uuid().nullish(),
       }),
     )
     .max(2000)

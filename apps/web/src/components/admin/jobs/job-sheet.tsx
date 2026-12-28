@@ -16,7 +16,9 @@ import {
   nextJobStatuses,
 } from '@/lib/data/types';
 import { formatDateTime } from '@/lib/dates';
+import { can } from '@/lib/permissions.config';
 import { tillHref } from '@/lib/till-link';
+import { useStaffPermissions, useStaffRole } from '@/components/shared/can';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
@@ -298,13 +300,25 @@ function PartsPanel({ job }: { job: Job }) {
   const closed =
     job.status === 'collected' || job.status === 'sent_back' || job.status === 'cancelled';
 
+  // Without costs.view the server sends every cost as 0, so say it is hidden rather than show £0.00.
+  const showCosts = can(useStaffRole('employee'), 'costs.view', useStaffPermissions());
   const total = (parts ?? []).reduce((sum, p) => sum + p.unitCost * p.quantity, 0);
+  const missingCosts = (parts ?? []).filter((p) => p.costPending).length;
 
   return (
     <section className="grid gap-2">
       <div className="flex items-baseline justify-between">
         <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">Parts fitted</p>
-        <p className="tabular text-ink text-sm font-bold">{formatGBP(total)}</p>
+        {showCosts ? (
+          <p className="tabular text-ink text-sm font-bold">
+            {formatGBP(total)}
+            {missingCosts > 0 ? (
+              <span className="text-red-deep ml-1.5 text-[11px]">
+                + {missingCosts} cost{missingCosts === 1 ? '' : 's'} missing
+              </span>
+            ) : null}
+          </p>
+        ) : null}
       </div>
 
       {isPending ? (
@@ -320,8 +334,18 @@ function PartsPanel({ job }: { job: Job }) {
                 {part.quantity > 1 ? <span className="text-muted"> ×{part.quantity}</span> : null}
               </span>
               <span className="flex shrink-0 items-baseline gap-3">
-                <span className="tabular text-ink-2 text-sm" title="Cost when it was fitted">
-                  {part.costPending ? 'Cost to fill in' : formatGBP(part.unitCost * part.quantity)}
+                <span
+                  className={cn(
+                    'tabular text-sm',
+                    part.costPending ? 'text-red-deep font-semibold' : 'text-ink-2',
+                  )}
+                  title={showCosts ? 'Cost when it was fitted' : 'You can’t see cost prices'}
+                >
+                  {part.costPending
+                    ? 'Cost missing'
+                    : showCosts
+                      ? formatGBP(part.unitCost * part.quantity)
+                      : 'Cost hidden'}
                 </span>
                 {closed ? null : (
                   <button
@@ -433,6 +457,14 @@ function PaymentsPanel({ job }: { job: Job }) {
         <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">Paid</p>
         <p className="tabular text-ink text-sm font-bold">{formatGBP(outstandingInfo.paidTotal)}</p>
       </div>
+      {outstandingInfo.discount > 0 ? (
+        <div className="flex items-baseline justify-between">
+          <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">Discount</p>
+          <p className="tabular text-red-deep text-sm font-bold">
+            −{formatGBP(outstandingInfo.discount)}
+          </p>
+        </div>
+      ) : null}
       {outstanding != null ? (
         <div className="flex items-baseline justify-between">
           <p className="text-muted text-[11px] font-bold uppercase tracking-[0.14em]">
@@ -447,7 +479,9 @@ function PaymentsPanel({ job }: { job: Job }) {
       )}
 
       {outstanding != null && outstanding <= 0 ? (
-        <p className="text-success text-xs font-semibold">Paid in full.</p>
+        <p className="text-success text-xs font-semibold">
+          {outstandingInfo.paidTotal > 0 ? 'Paid in full.' : 'Nothing left to pay.'}
+        </p>
       ) : outstanding != null && job.status !== 'cancelled' ? (
         <>
           {/* Every repair payment goes through the till — the same checkout as a sale, with split

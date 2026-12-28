@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { AnalyticsQuery } from '@/lib/data/types';
 import { isoDay, isoDaysAgo, isoMonthRange, isoWeekRange } from '@/lib/dates';
@@ -157,6 +157,32 @@ export function useAnalyticsRange(): {
   );
 
   return { preset, query, setPreset, setCustom };
+}
+
+/** The same date filter held in a pop-up instead of the web address, starting from `initial`. */
+export function useLocalRange(initial: {
+  preset: RangePreset;
+  query: AnalyticsQuery;
+}): ReturnType<typeof useAnalyticsRange> {
+  const [preset, setPreset] = useState(initial.preset);
+  const [custom, setCustomDates] = useState(initial.query);
+  const query = resolveRange(preset, custom);
+  return {
+    preset,
+    query,
+    setPreset: (next) => {
+      // Custom opens on the dates already showing, ready to be adjusted.
+      if (next === 'custom') setCustomDates(query);
+      setPreset(next);
+    },
+    // A date picked past the other end moves that end with it, so the range is never backwards.
+    setCustom: (part) =>
+      setCustomDates((was) => {
+        const from = part.from || was.from;
+        const to = part.to || was.to;
+        return from <= to ? { from, to } : part.from ? { from, to: from } : { from: to, to };
+      }),
+  };
 }
 
 /**

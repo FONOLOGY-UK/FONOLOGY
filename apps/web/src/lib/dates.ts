@@ -117,6 +117,13 @@ export function formatDay(value: string): string {
   });
 }
 
+/** "Mon 21 Dec to Sun 27 Dec", or one day on its own. The year shows once the two dates are in different years. */
+export function formatDayRange(from: string, to: string): string {
+  if (from === to) return formatDay(from);
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${formatDay(from)} to ${formatDay(to)}`;
+  return `${formatDay(from)} ${from.slice(0, 4)} to ${formatDay(to)} ${to.slice(0, 4)}`;
+}
+
 /**
  * "19 Jul, 14:32" for timestamps in dense tables — in shop time.
  *

@@ -356,6 +356,9 @@ export function JobMoveDialog({
                   </p>
                   <p className="text-ink-2 mt-1 text-sm">
                     {formatGBP(outstandingQuery.data!.target ?? 0)} quoted,{' '}
+                    {outstandingQuery.data!.discount > 0
+                      ? `${formatGBP(outstandingQuery.data!.discount)} discount, `
+                      : ''}
                     {formatGBP(outstandingQuery.data!.paidTotal)} taken. Record the rest on the
                     payments panel first — the device doesn’t go out unpaid.
                   </p>
@@ -372,7 +375,11 @@ export function JobMoveDialog({
                       ? formatGBP(outstandingQuery.data!.paidTotal)
                       : formatGBP(0)}
                   </span>{' '}
-                  taken. Nothing outstanding.
+                  taken
+                  {outstandingQuery.data!.discount > 0
+                    ? `, ${formatGBP(outstandingQuery.data!.discount)} discount`
+                    : ''}
+                  . Nothing outstanding.
                 </p>
               )}
             </div>

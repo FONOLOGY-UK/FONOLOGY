@@ -54,7 +54,7 @@ export class VariationError extends Error {
 
 type Executor = Kysely<DB>;
 
-interface TypeRow {
+export interface TypeRow {
   id: string;
   name: string;
   position: number;
@@ -95,14 +95,14 @@ export function variationLabel(options: Options, typeOrder: string[]): string {
 }
 
 /** A sort key putting variations in option order (first option slowest, like the matrix). */
-function sortKey(options: Options, types: TypeRow[]): number[] {
+export function sortKey(options: Options, types: TypeRow[]): number[] {
   return types.map((t) => {
     const i = t.values.findIndex((v) => v.value === options[t.name]);
     return i === -1 ? Number.MAX_SAFE_INTEGER : i;
   });
 }
 
-function compareKeys(a: number[], b: number[]): number {
+export function compareKeys(a: number[], b: number[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0);
     if (d !== 0) return d;

@@ -30,8 +30,12 @@ import {
 } from '../../lib/buyInForms.js';
 import { productInputBodySchema } from '../../schemas.js';
 import { createRouter } from '../../lib/router.js';
+import { sendStockTake } from '../../lib/pdf/stockTake.js';
+import { shopToday } from '../../lib/shopDay.js';
+import { loadStockTake, type SupplierChoice } from '../../lib/stockTake.js';
 import { canRead, canWrite, readShop, writeShop } from '../../lib/shopScope.js';
 import { canSeeCosts } from '../../lib/costs.js';
+import { repairsPricedBy } from '../../lib/repairPriceLinks.js';
 import {
   resolveSupplierId,
   addVariationRows,
@@ -71,57 +75,80 @@ async function loadProductLookups(rows: Record<string, unknown>[]) {
     ...new Set(rows.map((r) => r.category_id as string | null).filter(Boolean)),
   ] as string[];
   const variationIds = rows.filter((r) => r.has_variants).map((r) => r.id as string);
-  const [images, suppliers, categories, variationTotals, extras] = await Promise.all([
-    ids.length
-      ? db
-          .selectFrom('product_images')
-          .select(['product_id', 'url'])
-          .where('product_id', 'in', ids)
-          .orderBy('position')
-          .execute()
-      : [],
-    supplierIds.length
-      ? db.selectFrom('suppliers').select(['id', 'name']).where('id', 'in', supplierIds).execute()
-      : [],
-    // category_id (FEATURE-05, migration 0045) is the source of truth now —
-    // products.category is frozen and no longer read here.
-    categoryIds.length
-      ? db
-          .selectFrom('categories')
-          .select(['id', 'slug', 'label'])
-          .where('id', 'in', categoryIds)
-          .execute()
-      : [],
-    // A variation product's own stock is unused (0107): what it holds is its variations' stock.
-    variationIds.length
-      ? db
-          .selectFrom('product_variants')
-          .select((eb) => [
-            'product_id',
-            eb.fn.sum<number>('stock_qty').as('stock'),
-            eb.fn.countAll<number>().as('count'),
-            // Each variation is its own item at the till: the list flags any still without one.
-            eb.fn.count<number>('id').filterWhere('barcode', 'is', null).as('missing_barcodes'),
-            // So typing or scanning a variation's barcode into an admin search finds its product.
-            sql<string[]>`coalesce(array_agg(barcode) filter (where barcode is not null), '{}')`.as(
-              'barcodes',
-            ),
-          ])
-          .where('product_id', 'in', variationIds)
-          .where('removed_at', 'is', null)
-          .groupBy('product_id')
-          .execute()
-      : [],
-    // Extra barcodes (0122): the product's own, and its variations' for the searches.
-    ids.length
-      ? db
-          .selectFrom('product_barcodes')
-          .select(['id', 'product_id', 'variant_id', 'barcode'])
-          .where('product_id', 'in', ids)
-          .orderBy('created_at')
-          .execute()
-      : [],
-  ]);
+  const [images, suppliers, categories, variationTotals, extras, variationSuppliers] =
+    await Promise.all([
+      ids.length
+        ? db
+            .selectFrom('product_images')
+            .select(['product_id', 'url'])
+            .where('product_id', 'in', ids)
+            .orderBy('position')
+            .execute()
+        : [],
+      supplierIds.length
+        ? db.selectFrom('suppliers').select(['id', 'name']).where('id', 'in', supplierIds).execute()
+        : [],
+      // category_id (FEATURE-05, migration 0045) is the source of truth now —
+      // products.category is frozen and no longer read here.
+      categoryIds.length
+        ? db
+            .selectFrom('categories')
+            .select(['id', 'slug', 'label'])
+            .where('id', 'in', categoryIds)
+            .execute()
+        : [],
+      // A variation product's own stock is unused (0107): what it holds is its variations' stock.
+      variationIds.length
+        ? db
+            .selectFrom('product_variants')
+            .select((eb) => [
+              'product_id',
+              eb.fn.sum<number>('stock_qty').as('stock'),
+              eb.fn.countAll<number>().as('count'),
+              // Each variation is its own item at the till: the list flags any still without one.
+              eb.fn.count<number>('id').filterWhere('barcode', 'is', null).as('missing_barcodes'),
+              // So typing or scanning a variation's barcode into an admin search finds its product.
+              sql<
+                string[]
+              >`coalesce(array_agg(barcode) filter (where barcode is not null), '{}')`.as(
+                'barcodes',
+              ),
+            ])
+            .where('product_id', 'in', variationIds)
+            .where('removed_at', 'is', null)
+            .groupBy('product_id')
+            .execute()
+        : [],
+      // Extra barcodes (0122): the product's own, and its variations' for the searches.
+      ids.length
+        ? db
+            .selectFrom('product_barcodes')
+            .select(['id', 'product_id', 'variant_id', 'barcode'])
+            .where('product_id', 'in', ids)
+            .orderBy('created_at')
+            .execute()
+        : [],
+      // A variation may name its own supplier (none = the product's): the Inventory supplier filter
+      // has to find the product by either.
+      variationIds.length
+        ? db
+            .selectFrom('product_variants as v')
+            .innerJoin('suppliers as s', 's.id', 'v.supplier_id')
+            .select(['v.product_id', 's.name'])
+            .distinct()
+            .where('v.product_id', 'in', variationIds)
+            .where('v.removed_at', 'is', null)
+            .orderBy('s.name')
+            .execute()
+        : [],
+    ]);
+  const suppliersOfVariations = new Map<string, string[]>();
+  for (const x of variationSuppliers) {
+    suppliersOfVariations.set(x.product_id, [
+      ...(suppliersOfVariations.get(x.product_id) ?? []),
+      x.name,
+    ]);
+  }
   const extraBarcodes = new Map<string, { id: string; barcode: string }[]>();
   const extraVariationBarcodes = new Map<string, string[]>();
   for (const x of extras) {
@@ -147,6 +174,7 @@ async function loadProductLookups(rows: Record<string, unknown>[]) {
     imagesByProduct,
     extraBarcodes,
     extraVariationBarcodes,
+    suppliersOfVariations,
     supplierNames: new Map(suppliers.map((x) => [x.id, x.name])),
     categorySlugs: new Map(categories.map((x) => [x.id, x.slug])),
     variationTotals: new Map(
@@ -255,6 +283,8 @@ function shapeAdminProduct(row: Record<string, unknown>, lookups: ProductLookups
       ...(variations?.barcodes ?? []),
       ...(lookups.extraVariationBarcodes.get(row.id as string) ?? []),
     ],
+    /** Suppliers its live variations name for themselves, for the Inventory supplier filter. */
+    variationSuppliers: lookups.suppliersOfVariations.get(row.id as string) ?? [],
     /** Barcodes beyond the main one that also scan to this product (0122). */
     extraBarcodes: lookups.extraBarcodes.get(row.id as string) ?? [],
   };
@@ -354,6 +384,65 @@ router.get(
       retiredStock: row.retired_stock,
       retiredValuePence: row.retired_value_pence,
     });
+  },
+);
+
+/**
+ * The Stock Take sheet: what one shop should have on its shelves, as an A4 PDF to print and write
+ * on. Narrowed by the Inventory screen's category and supplier filters. Reads only, and shows no
+ * cost, so it needs nothing beyond the Inventory permission.
+ */
+router.get(
+  '/inventory/stock-take',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    // Counting is done one shop at a time: a sheet mixing shops could not be counted against.
+    const shopId = readShop(req);
+    if (!shopId) return res.status(400).json({ error: 'Choose which shop to count first.' });
+
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const categoryId = text(req.query.category);
+    if (categoryId && !isUuid(categoryId)) {
+      return res.status(400).json({ error: 'That category could not be found.' });
+    }
+    const name = text(req.query.supplier);
+    const kind = text(req.query.supplierIs);
+    const supplier: SupplierChoice = name
+      ? { kind: 'name', name }
+      : kind === 'none' || kind === 'local'
+        ? { kind }
+        : { kind: 'all' };
+
+    const [shop, settings, { sections, categoryPath }] = await Promise.all([
+      db.selectFrom('shops').select(['name', 'code']).where('id', '=', shopId).executeTakeFirst(),
+      db.selectFrom('shop_settings').select('shop_name').executeTakeFirst(),
+      loadStockTake(shopId, { categoryId: categoryId || null, supplier }),
+    ]);
+    if (!shop) return res.status(404).json({ error: 'That shop could not be found.' });
+    if (categoryId && !categoryPath) {
+      return res.status(404).json({ error: 'That category could not be found.' });
+    }
+
+    const brand = settings?.shop_name ?? 'Fonology';
+    const supplierFilter = {
+      all: null,
+      none: 'Supplier: none set',
+      local: 'Supplier: local buy-in',
+      name: `Supplier: ${name}`,
+    }[supplier.kind];
+    await sendStockTake(res, {
+      filename: `stock-take-${shop.code.toLowerCase()}-${shopToday()}.pdf`,
+      shopName: shop.name.toLowerCase().includes(brand.toLowerCase())
+        ? shop.name
+        : `${brand} ${shop.name}`,
+      title: 'Stock Take',
+      filters: [categoryPath && `Category: ${categoryPath}`, supplierFilter].filter(
+        (f): f is string => !!f,
+      ),
+      sections,
+    });
+    return undefined;
   },
 );
 
@@ -539,6 +628,18 @@ router.get(
     const signedUrl = await signBuyInFormUrl(path);
     if (!signedUrl) return res.status(500).json({ error: 'Could not generate a download link.' });
     return res.json({ signedUrl, filename: buyInFormDisplayName(path) });
+  },
+);
+
+/** The repairs whose price follows this product (0134), for the note beside its selling price. */
+router.get(
+  '/products/:id/repair-links',
+  requireStaff,
+  requirePermission('inventory.manage'),
+  async (req, res) => {
+    const product = await productForRequest(req, req.params.id);
+    if (!product) return res.status(404).json({ error: 'Product not found.' });
+    return res.json(await repairsPricedBy(product.id));
   },
 );
 

@@ -62,6 +62,8 @@ export const queryKeys = {
   analytics: (query: AnalyticsQuery) => ['analytics', query.from, query.to] as const,
   // Under 'analytics' so a sale, return or repair payment refreshes it with the Overview.
   soldItems: (query: AnalyticsQuery) => ['analytics', 'sold-items', query.from, query.to] as const,
+  counterSale: (id: string) => ['analytics', 'counter-sale', id] as const,
+  repairDetail: (jobId: string) => ['analytics', 'repair', jobId] as const,
   jobs: {
     all: ['jobs'] as const,
     // Board filters are part of the key: two different column sets are two
@@ -115,6 +117,8 @@ export const queryKeys = {
     ['admin-product-reviews', status ?? 'all'] as const,
   adminRepairSubTypes: ['admin-repair-sub-types'] as const,
   devicePrices: (deviceId: string) => ['admin-device-prices', deviceId] as const,
+  priceProducts: (query: string) => ['admin-price-products', query] as const,
+  repairPriceLinks: (productId: string) => ['admin-repair-price-links', productId] as const,
   adminDevices: ['admin-devices'] as const,
   shops: ['shops'] as const,
   adminShops: ['admin-shops'] as const,

@@ -20,6 +20,8 @@ import type {
   AnalyticsQuery,
   AnalyticsSummary,
   SoldItems,
+  CounterSaleDetail,
+  RepairDetail,
   AuthUser,
   SwitchableStaff,
   CustomerAddress,
@@ -73,6 +75,8 @@ import type {
   AdminRepairSubType,
   RepairSubTypeInput,
   DevicePrice,
+  PriceProduct,
+  RepairPriceLink,
   Product,
   ProductInput,
   ProductQuery,
@@ -146,6 +150,7 @@ import type {
   SellStatus,
   SellAcceptToken,
 } from '../types';
+import type { SupplierFilter } from '@/lib/supplier-filter';
 
 /**
  * THE CONTRACT
@@ -325,6 +330,10 @@ export interface DataAdapter {
   getAnalytics(query: AnalyticsQuery): Promise<AnalyticsSummary>;
   /** What sold in the range: order by order for one day, item by item for longer. */
   getSoldItems(query: AnalyticsQuery): Promise<SoldItems>;
+  /** One till sale or refund in full, for the Counter Sales pop-up. */
+  getCounterSale(id: Id): Promise<CounterSaleDetail>;
+  /** One repair in full, for the Sold items pop-up. */
+  getRepairDetail(jobId: Id): Promise<RepairDetail>;
 
   // ---- Jobs (bench pipeline) ----------------------------------------------
   listJobs(): Promise<Job[]>;
@@ -398,6 +407,10 @@ export interface DataAdapter {
   takeJobPaymentAtTill(input: {
     jobId: Id;
     payments: SaleInput['payments'];
+    /** Pence let off. Anyone who can take the payment can give one. */
+    discount: number;
+    /** What the ticket said the job owed; the server refuses if that has changed. */
+    owed: number;
   }): Promise<JobTillPaymentResult>;
   /** Walk-in "Add job" at the counter. Returns the job with its reference. */
   createJob(input: JobInput): Promise<Job>;
@@ -611,6 +624,8 @@ export interface DataAdapter {
   setOwnIdleLock(idleLockMinutes: number | null): Promise<void>;
   /** The caller's own default till tab (0119); `null` = All. Self-scoped server-side. */
   setOwnTillFolder(categoryId: Id | null): Promise<void>;
+  /** The caller's own rows per page in Inventory; 0 = All. */
+  setOwnInventoryPageSize(pageSize: number): Promise<void>;
 
   // ---- Pinned favourite products (Round 5 Phase 2 #3) -----------------------
   // Per-account — every method here reads/writes only the caller's own
@@ -736,6 +751,10 @@ export interface DataAdapter {
   deleteDevice(id: Id): Promise<void>;
   /** One device's repair price list (0109). */
   getDevicePrices(id: Id): Promise<DevicePrice[]>;
+  /** Products matching a name or barcode, for a repair price to follow. */
+  searchPriceProducts(query: string): Promise<PriceProduct[]>;
+  /** The repairs whose price follows this product. */
+  getRepairPriceLinks(productId: Id): Promise<RepairPriceLink[]>;
   listAdminRepairSubTypes(): Promise<AdminRepairSubType[]>;
   saveRepairSubType(input: RepairSubTypeInput & { id?: Id }): Promise<AdminRepairSubType>;
   /** Soft delete: past jobs keep it; it stops being offered anywhere. */
@@ -790,6 +809,15 @@ export interface DataAdapter {
   listInventoryChangesPage(query: InventoryLogQuery & PageRequest): Promise<PagedInventoryChanges>;
   /** One log as a PDF file, filtered exactly as its page is. */
   downloadInventoryLogPdf(log: 'goods-in' | 'changes', query: InventoryLogQuery): Promise<Blob>;
+  /**
+   * The Stock Take sheet as a PDF: one shop's products with barcodes and an empty Remarks box.
+   * `shopId` only from All shops, where the sheet has to be told which shop to count.
+   */
+  getStockTakePdf(filter: {
+    categoryId?: string;
+    supplier: SupplierFilter;
+    shopId?: string;
+  }): Promise<Blob>;
   /** Check or flag one change-log entry, or clear it (`null`) — 0120. */
   reviewInventoryChange(id: Id, status: 'checked' | 'flagged' | null): Promise<ChangeReview | null>;
 

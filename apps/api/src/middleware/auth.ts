@@ -150,6 +150,7 @@ export function blockWritesUntilPinSet(req: Request, res: Response, next: NextFu
  *   /promotions                bulk-deal pricing on the ticket
  *   /categories                category filtering
  *   /inventory/summary         the till's inventory tab
+ *   /inventory/stock-take      the same tab's Stock Take sheet (a PDF)
  *
  * GET ONLY, and each route still runs its own requirePermission after this,
  * so a PIN session reaches exactly what the same person would see on the
@@ -164,11 +165,14 @@ const POS_ONLY_ALLOWED_ADMIN_READS: RegExp[] = [
   // till (VPS report FON-008). Both spellings stay allowed.
   /^\/products\/[0-9a-f-]{36}\/variations?\/?$/,
   /^\/products\/[0-9a-f-]{36}\/variants\/?$/,
+  // The note beside a selling price: the repairs that follow it (0134).
+  /^\/products\/[0-9a-f-]{36}\/repair-links\/?$/,
   /^\/promotions\/?$/,
   // The till's Promotions tab lists the bulk deals (read-only here; saving one is a write and stays refused).
   /^\/promotions\/groups\/?$/,
   /^\/categories\/?$/,
   /^\/inventory\/summary\/?$/,
+  /^\/inventory\/stock-take\/?$/,
   /^\/labels\/?$/,
 ];
 

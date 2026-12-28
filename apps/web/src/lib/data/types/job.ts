@@ -285,6 +285,8 @@ export const jobSchema = z.object({
   paymentStatus: jobPaymentSchema,
   quotedPrice: moneySchema.nullable(),
   depositAmount: moneySchema.nullable(),
+  /** Let off at the till (0133). Owed = price − this − payments. */
+  discountAmount: moneySchema.default(0),
   /** Item 6 — the catalogue repair this job is, or all null for a free-text job. */
   repairTypeId: idSchema.nullable().optional(),
   deviceId: idSchema.nullable().optional(),
@@ -386,6 +388,8 @@ export const jobTillPaymentResultSchema = z.object({
   jobId: idSchema,
   reference: z.string(),
   paid: moneySchema,
+  /** Let off with this payment. */
+  discount: moneySchema.default(0),
   paidTotal: moneySchema,
   outstanding: moneySchema,
   payments: z.array(z.object({ tender: z.string(), amount: moneySchema })),
@@ -470,7 +474,10 @@ export type JobPaymentInput = z.infer<typeof jobPaymentInputSchema>;
  */
 export const jobOutstandingSchema = z.object({
   reference: z.string(),
+  /** The price, before any discount. */
   target: moneySchema.nullable(),
+  /** Let off so far. `outstanding` already allows for it. */
+  discount: moneySchema.default(0),
   paidTotal: moneySchema,
   outstanding: moneySchema.nullable(),
 });

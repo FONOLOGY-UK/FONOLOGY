@@ -119,7 +119,7 @@ update jobs set revised_quote = 7500 where reference = 'F02-JOB-041226001';
 update jobs set revised_quote = 6000 where reference = 'F02-JOB-041226002';
 ```
 
-- [ ] **Updated print agent on the Thornliebank till PC** (needed for the new "ONLINE ORDERS NOT SHIPPED" line on the printed End Day summary). Build with `pnpm --filter @fonology/print-agent build`, copy `dist` and `install` over. Until then the line is simply missing; nothing breaks. Needed when: after this change is deployed.
+- [ ] **Updated print agent on both till PCs, Thornliebank and Erskine** (needed for the "CARD MACHINES" section, live since 23 Dec 2026, and the new "ONLINE ORDERS NOT SHIPPED" line on the printed End Day summary). Build with `pnpm --filter @fonology/print-agent build`, copy `dist` and `install` over. Until then the line is simply missing; nothing breaks. Needed when: after this change is deployed.
 
 # Client priority changes (added 2026-12-23)
 
@@ -129,3 +129,13 @@ update jobs set revised_quote = 6000 where reference = 'F02-JOB-041226002';
       _Where:_ Admin → Staff → edit the person (an admin account, not their own). _When:_ now; needs no release.
 - [ ] **Updated print agent on both till PCs** (card machine section on the printed End Day summary).
       _Where:_ each shop's till PC, same steps as the item above. _When:_ after the release; one visit covers both updates.
+
+# Client changes 28 Dec (added 2026-12-28)
+
+- [ ] **Updated print agent on both till PCs** for the new End of Day layout. The same visit covers the two
+      print agent items above, so do it once, after release 1.
+      _Where:_ each shop's till PC. _When:_ after release 1 is live. Until then the old layout prints.
+- [ ] **Print one Stock Take page and scan a few of its barcodes with the shop scanner.**
+      _Where:_ the shop's A4 printer. _When:_ after release 1 is live.
+- [ ] **Link the repair prices to products, one device at a time.**
+      _Where:_ Admin → Device Models. _When:_ after release 2. The product's selling price must be the full repair price, fitting included.

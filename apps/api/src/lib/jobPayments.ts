@@ -27,11 +27,13 @@ import { isUuid } from './uuid.js';
  */
 export interface JobOutstanding {
   reference: string;
-  /** coalesce(revised_quote, quoted_price, null) — null means no quote yet. */
+  /** The price: coalesce(revised_quote, quoted_price, null) — null means no quote yet. */
   target: number | null;
   /** Live sum(job_payments.amount) for this job — never the frozen column. */
   paidTotal: number;
-  /** target - paidTotal, or null when target is null (nothing to check against). */
+  /** Let off at the till (0133). Not a payment, and not part of the price. */
+  discount: number;
+  /** target - discount - paidTotal, or null when target is null (nothing to check against). */
   outstanding: number | null;
 }
 
@@ -39,7 +41,7 @@ export async function getJobOutstanding(jobId: string): Promise<JobOutstanding |
   if (!isUuid(jobId)) return null;
   const job = await db
     .selectFrom('jobs')
-    .select(['reference', 'quoted_price', 'revised_quote'])
+    .select(['reference', 'quoted_price', 'revised_quote', 'discount_amount'])
     .select((eb) =>
       eb
         .selectFrom('job_payments')
@@ -58,6 +60,7 @@ export async function getJobOutstanding(jobId: string): Promise<JobOutstanding |
     reference: job.reference,
     target,
     paidTotal,
-    outstanding: target == null ? null : target - paidTotal,
+    discount: job.discount_amount,
+    outstanding: target == null ? null : target - job.discount_amount - paidTotal,
   };
 }

@@ -262,6 +262,21 @@ export const dayReportPayloadSchema = z.object({
       }),
     )
     .optional(),
+  /**
+   * Everything below the heading, already worded and in order (client request #7, Dec 2026): the server
+   * decides the layout and the agent only draws it. Absent on a report queued before then.
+   */
+  lines: z
+    .array(
+      z.object({
+        text: z.string().default(''),
+        right: z.string().optional(),
+        bold: z.boolean().default(false),
+        center: z.boolean().default(false),
+        rule: z.boolean().default(false),
+      }),
+    )
+    .optional(),
 });
 
 export const printJobSchema = z.object({

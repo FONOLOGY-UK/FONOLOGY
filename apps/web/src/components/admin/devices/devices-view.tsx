@@ -10,7 +10,7 @@ import {
   useDevicePrices,
   useSaveDevice,
 } from '@/lib/data/hooks';
-import type { AdminDevice, DeviceBrand, DevicePrice } from '@/lib/data/types';
+import type { AdminDevice, DeviceBrand, DevicePrice, DevicePriceInput } from '@/lib/data/types';
 import { pounds } from '@/lib/data/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { EMPTY_CELL, PriceField, typedPounds, type PriceCell } from './price-field';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -31,15 +32,16 @@ import { StatusChip } from '@/components/admin/status-chip';
 
 /**
  * Device Models — the phone models offered in Repair and Sell-In, and since 0109 (tester change
- * C-3) each one's REPAIR PRICES, typed in by hand. The old price multiplier is gone.
+ * C-3) each one's REPAIR PRICES. Since 0134 (Dec 2026 #12) a price is either linked to an Inventory
+ * product, and is whatever that product sells for, or an amount typed in by hand.
  *
  *   * Standard repairs: one price per sub-type the repair comes in (Original, OEM, Copy …).
  *   * Diagnosis-only repairs: one flat price.
  *   * BLANK = NOT OFFERED for this device — it appears nowhere for it. 0 = a deliberate free repair.
  *
  * A new device can copy another's whole price list ("Duplicate pricing from existing device"): the
- * figures are copied into the form, editable before saving, and from then on belong to this device
- * only — editing either device later never touches the other.
+ * typed amounts and the product links are copied into the form, editable before saving, and from then
+ * on belong to this device only — editing either device later never touches the other.
  *
  * "Deactivate" rather than delete: a model on a past booking or sell request keeps its name there.
  */
@@ -174,12 +176,16 @@ const BRAND_LABEL: Record<DeviceBrand, string> = {
 const cellKey = (repairTypeId: string, subTypeId: string | null) =>
   `${repairTypeId}:${subTypeId ?? ''}`;
 
-/** Prices as the form holds them: pounds as typed; '' = blank = not offered. */
-type Grid = Record<string, string>;
+/** Prices as the form holds them: a linked product, or pounds as typed ('' = blank = not offered). */
+type Grid = Record<string, PriceCell>;
 
 function toGrid(prices: DevicePrice[]): Grid {
   const grid: Grid = {};
-  for (const p of prices) grid[cellKey(p.repairTypeId, p.subTypeId)] = (p.price / 100).toFixed(2);
+  for (const p of prices) {
+    grid[cellKey(p.repairTypeId, p.subTypeId)] = p.product
+      ? { text: '', product: p.product }
+      : { text: (p.price / 100).toFixed(2), product: null };
+  }
   return grid;
 }
 
@@ -213,7 +219,7 @@ function DeviceDialog({
     }
   }, [device, own.data, loaded]);
 
-  // Duplicating: the other device's figures are COPIED into this form (values, not a link).
+  // Duplicating: the other device's prices are COPIED into this form, product links included.
   useEffect(() => {
     if (copyFrom && source.data) setGrid(toGrid(source.data));
   }, [copyFrom, source.data]);
@@ -244,20 +250,28 @@ function DeviceDialog({
   const submit = () => {
     const next: Record<string, string> = {};
     if (!name.trim()) next.name = 'Enter a device name';
-    const prices: DevicePrice[] = [];
+    const prices: DevicePriceInput[] = [];
     for (const row of rows) {
       for (const c of row.cells) {
-        const raw = (grid[c.key] ?? '').trim();
-        if (!raw) continue; // blank = not offered (never stored as 0)
-        if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
-          next[c.key] = 'Pounds, e.g. 89.99';
+        const { text, product } = grid[c.key] ?? EMPTY_CELL;
+        const at = { repairTypeId: row.repair.id, subTypeId: c.subTypeId };
+        if (product) {
+          // The server reads the product's price itself; this figure is only what was on screen.
+          prices.push({
+            ...at,
+            price: product.price ?? 0,
+            productId: product.productId,
+            variantId: product.variantId,
+          });
           continue;
         }
-        prices.push({
-          repairTypeId: row.repair.id,
-          subTypeId: c.subTypeId,
-          price: pounds(Number(raw)),
-        });
+        if (!text.trim()) continue; // blank = not offered (never stored as 0)
+        const amount = typedPounds(text);
+        if (amount === null) {
+          next[c.key] = 'Pick a product from the list, or type a price like 89.99';
+          continue;
+        }
+        prices.push({ ...at, price: pounds(amount) });
       }
     }
     // A saved price this form doesn't show (its sub-type was switched off for that repair) is
@@ -265,7 +279,14 @@ function DeviceDialog({
     const shown = new Set(rows.flatMap((r) => r.cells.map((c) => c.key)));
     if (device && !copyFrom) {
       for (const p of own.data ?? []) {
-        if (!shown.has(cellKey(p.repairTypeId, p.subTypeId))) prices.push(p);
+        if (shown.has(cellKey(p.repairTypeId, p.subTypeId))) continue;
+        prices.push({
+          repairTypeId: p.repairTypeId,
+          subTypeId: p.subTypeId,
+          price: p.price,
+          productId: p.product?.productId,
+          variantId: p.product?.variantId,
+        });
       }
     }
     setErrors(next);
@@ -292,8 +313,9 @@ function DeviceDialog({
         <DialogHeader>
           <DialogTitle>{device ? `Edit ${device.name}` : 'Add a device'}</DialogTitle>
           <DialogDescription>
-            Type the exact price of each repair on this device. Leave a price blank if it isn’t
-            offered; 0 means it’s free.
+            For each repair, search Inventory by name or barcode and pick the part: the repair then
+            always costs what that product sells for. Or type an amount. Leave it blank if the
+            repair isn’t offered; 0 means it’s free.
           </DialogDescription>
         </DialogHeader>
 
@@ -321,7 +343,7 @@ function DeviceDialog({
             <Field
               label="Duplicate pricing from existing device"
               htmlFor="dv-copy"
-              hint="Optional. Copies its prices into the form — you can change any before saving."
+              hint="Optional. Copies its prices and linked products into the form — you can change any before saving."
             >
               <Select id="dv-copy" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
                 <option value="">Don’t copy — start blank</option>
@@ -364,7 +386,7 @@ function DeviceDialog({
                   {cells.length === 0 ? (
                     <p className="text-muted text-xs">No sub-types chosen for this repair yet.</p>
                   ) : (
-                    <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="relative grid items-start gap-2 sm:grid-cols-3">
                       {cells.map((c) => (
                         <Field
                           key={c.key}
@@ -372,15 +394,13 @@ function DeviceDialog({
                           htmlFor={`dv-${c.key}`}
                           error={errors[c.key]}
                         >
-                          <Input
+                          <PriceField
                             id={`dv-${c.key}`}
-                            className="tabular"
-                            inputMode="decimal"
                             placeholder={
-                              repair.diagnosisOnly ? 'Priced after diagnosis' : 'Not offered'
+                              repair.diagnosisOnly ? 'Priced after diagnosis' : 'Name, barcode or £'
                             }
-                            value={grid[c.key] ?? ''}
-                            onChange={(e) => setGrid((g) => ({ ...g, [c.key]: e.target.value }))}
+                            cell={grid[c.key] ?? EMPTY_CELL}
+                            onChange={(cell) => setGrid((g) => ({ ...g, [c.key]: cell }))}
                           />
                         </Field>
                       ))}

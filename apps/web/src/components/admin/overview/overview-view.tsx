@@ -12,6 +12,7 @@ import {
   useUnshippedOrderCount,
 } from '@/lib/data/hooks';
 import { formatGBP, tenderLabel } from '@/lib/data/types';
+import { formatDayRange } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -47,6 +48,11 @@ const BusyHeatmap = dynamic(
   () => import('@/components/admin/charts/busy-heatmap').then((m) => m.BusyHeatmap),
   { ssr: false, loading: () => <Skeleton className="h-[200px] w-full" /> },
 );
+
+/** Monday = 0 … Sunday = 6, the numbering the heat map uses. */
+function weekdayIndex(day: string): number {
+  return (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+}
 
 /**
  * Overview — the Analytics module (item 7). One glance answers: how's the
@@ -118,7 +124,7 @@ export function OverviewView() {
         actions={
           <div className="flex flex-wrap items-start gap-2">
             <RangePicker {...range} />
-            <SoldItemsButton query={range.query} />
+            <SoldItemsButton preset={range.preset} query={range.query} />
           </div>
         }
       />
@@ -220,13 +226,20 @@ export function OverviewView() {
           )}
         </ChartCard>
 
-        <ChartCard title="Busiest periods" sub="Sales by weekday and hour — staff the peaks">
+        <ChartCard
+          title="Busiest periods this week"
+          sub={
+            summary
+              ? `Sales by hour, ${formatDayRange(summary.busiestWeek.from, summary.busiestWeek.to)}. Starts again every Monday.`
+              : 'Sales by hour. Starts again every Monday.'
+          }
+        >
           {isLoading ? (
             <Skeleton className="h-[200px] w-full" />
           ) : summary && summary.busiest.length > 0 ? (
-            <BusyHeatmap cells={summary.busiest} />
+            <BusyHeatmap cells={summary.busiest} today={weekdayIndex(summary.busiestWeek.to)} />
           ) : (
-            <EmptyState title="Not enough activity to map" />
+            <EmptyState title="No sales yet this week" />
           )}
         </ChartCard>
 

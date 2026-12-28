@@ -106,6 +106,8 @@ export const authUserSchema = z.object({
   idleLockMinutes: z.number().int().positive().nullable().optional(),
   /** Staff only: the favourite folder the till opens on for them (0119); null/omitted = All. */
   posDefaultCategoryId: z.string().uuid().nullable().optional(),
+  /** Staff only: rows per page they chose in Inventory (0134); 0 = All, null/omitted = never chosen. */
+  inventoryPageSize: z.number().int().nullable().optional(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 

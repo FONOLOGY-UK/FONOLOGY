@@ -188,6 +188,28 @@ export const todaySaleSchema = z.object({
 });
 export type TodaySale = z.infer<typeof todaySaleSchema>;
 
+/** `GET /pos/past-sales`: old receipts at this shop. Never carries a cost, a profit or a day's total. */
+export const pastSaleSchema = z.object({
+  id: idSchema,
+  kind: z.enum(['sale', 'refund']),
+  reference: z.string(),
+  at: isoDateTimeSchema,
+  staffName: z.string().nullable(),
+  /** Pence. A refund is negative. */
+  total: moneySchema,
+  items: z.array(z.object({ name: z.string(), quantity: z.number().int() })),
+  tenders: z.array(posTenderSchema),
+});
+export type PastSale = z.infer<typeof pastSaleSchema>;
+
+export const pastSalesPageSchema = z.object({
+  items: z.array(pastSaleSchema),
+  total: z.number().int(),
+  limit: z.number().int(),
+  offset: z.number().int(),
+});
+export type PastSalesPage = z.infer<typeof pastSalesPageSchema>;
+
 /** Takings for one tender within the day. */
 export const todayTenderSchema = z.object({
   tender: posTenderSchema,

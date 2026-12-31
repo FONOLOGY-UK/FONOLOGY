@@ -129,6 +129,7 @@ import type {
   Staff,
   StaffInput,
   TodayReport,
+  PastSalesPage,
   PendingCostLine,
   PosCategory,
   ScheduledPettyCash,
@@ -355,6 +356,8 @@ export interface DataAdapter {
     query: TransactionsQuery & PageRequest & { search?: string },
   ): Promise<PagedTransactions>;
   listRefundsPage(request: PageRequest & { search?: string }): Promise<PagedRefunds>;
+  /** Old receipts at this till's shop, for printing one again (permission `pos.operate`). */
+  listPastSales(request: PageRequest & { date?: string; search?: string }): Promise<PastSalesPage>;
   listCashEntriesPage(
     request: PageRequest & { date?: string; from?: string; to?: string; search?: string },
   ): Promise<PagedCashEntries>;

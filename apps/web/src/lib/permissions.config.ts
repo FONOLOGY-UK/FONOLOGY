@@ -168,6 +168,9 @@ export const POS_TABS: PosTab[] = [
   // TODAY only — `sales.today` is deliberately the narrowest sales permission
   // there is. It must never widen into history (that is `analytics.view`).
   { label: 'My day', href: '/pos/day', permission: 'sales.today' },
+  // Finding an old receipt to print it again. One sale at a time, with no totals, so it needs only
+  // what printing a sale receipt needs.
+  { label: 'Past sales', href: '/pos/past-sales', permission: 'pos.operate' },
   // Round 5 Phase 2 #4 — own PIN + own auto-lock. Gated on pos.operate
   // (the most baseline permission there is), not settings.manage — this is
   // an account managing itself, not the shop-wide dial admin/settings

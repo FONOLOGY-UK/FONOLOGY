@@ -21,6 +21,7 @@ import {
   saleSchema,
   todaySummarySchema,
   todayReportSchema,
+  pastSalesPageSchema,
   pendingCostLineSchema,
   cardLimitCheckSchema,
   cashEntrySchema,
@@ -1401,6 +1402,18 @@ export const httpAdapter: DataAdapter = {
       })}`,
     );
     return pagedRefundsSchema.parse(await res.json());
+  },
+
+  async listPastSales(request) {
+    const res = await apiFetch(
+      `/pos/past-sales${toQuery({
+        date: request.date,
+        search: request.search,
+        limit: String(request.limit),
+        offset: String(request.offset),
+      })}`,
+    );
+    return pastSalesPageSchema.parse(await res.json());
   },
 
   async listCashEntriesPage(request) {

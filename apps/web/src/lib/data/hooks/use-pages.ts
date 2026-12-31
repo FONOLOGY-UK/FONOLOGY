@@ -19,6 +19,15 @@ export function useTransactionsPage(query: TransactionsQuery & PageRequest & { s
   });
 }
 
+/** The till's Past sales. Keyed under `transactions`, so a new sale or refund refreshes it. */
+export function usePastSalesPage(query: PageRequest & { date?: string; search?: string }) {
+  return useQuery({
+    queryKey: ['transactions', 'past-sales', query] as const,
+    queryFn: () => dataAdapter.listPastSales(query),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useRefundsPage(request: PageRequest & { search?: string }) {
   return useQuery({
     queryKey: ['refunds', 'page', request] as const,

@@ -1476,6 +1476,16 @@ export const transactionsQueryBodySchema = analyticsQueryBodySchema.extend({
   search: z.string().trim().max(100).optional(),
 });
 
+/** GET /pos/past-sales: one shop day (or any day) and words to look for on the receipt. */
+export const pastSalesQuerySchema = z.object({
+  ...paginationFields,
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'The date must be YYYY-MM-DD.')
+    .optional(),
+  search: z.string().trim().max(100).optional(),
+});
+
 /* ---------------------------------------------------------------------------
  * Print queue (0033)
  * ------------------------------------------------------------------------ */

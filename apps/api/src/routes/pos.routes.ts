@@ -1,6 +1,7 @@
 import { posSalesRouter } from './pos/sales.js';
 import { posJobPaymentsRouter } from './pos/job-payments.js';
 import { posTodayRouter } from './pos/today.js';
+import { posPastSalesRouter } from './pos/past-sales.js';
 import { posRefundsRouter } from './pos/refunds.js';
 import { posCashRouter } from './pos/cash.js';
 import { posDayCloseRouter } from './pos/day-close.js';
@@ -22,6 +23,7 @@ posRouter.use('/sales', hideCosts('cost', 'costPrice'));
 posRouter.use(posSalesRouter);
 posRouter.use(posJobPaymentsRouter);
 posRouter.use(posTodayRouter);
+posRouter.use(posPastSalesRouter);
 posRouter.use(posRefundsRouter);
 posRouter.use(posCashRouter);
 posRouter.use(posDayCloseRouter);

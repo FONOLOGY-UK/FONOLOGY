@@ -86,6 +86,7 @@ export function TradeInsView({
               kind="payout_receipt"
               entityId={row.original.id}
               dedupeKey={`payout-receipt-${row.original.id}`}
+              repeatable
               label="Receipt"
               variant="ghost"
               size="sm"

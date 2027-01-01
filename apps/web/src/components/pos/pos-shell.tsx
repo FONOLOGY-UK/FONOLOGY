@@ -167,7 +167,7 @@ export function PosShell({ children }: { children: ReactNode }) {
             ) : null}
           </p>
 
-          {/* Nine tabs don’t fit beside the logo and takings on a till narrower than 1536px:
+          {/* Twelve tabs don’t fit beside the logo and takings on a till narrower than 1536px:
               below 2xl they take a row of their own, tightened up, and wrap. The shop's PCs have
               only a mouse, so nothing here may depend on scrolling sideways. */}
           <nav
@@ -183,7 +183,7 @@ export function PosShell({ children }: { children: ReactNode }) {
                   href={tab.href}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'whitespace-nowrap rounded-md px-2.5 py-2 text-[12px] font-bold uppercase tracking-normal transition-colors duration-150 min-[1800px]:px-3.5 min-[1800px]:text-[13px] min-[1800px]:tracking-[0.04em]',
+                    'whitespace-nowrap rounded-md px-2.5 py-2 text-[12px] font-bold uppercase tracking-normal transition-colors duration-150 2xl:px-2 min-[1800px]:px-3 min-[1800px]:text-[13px] min-[1800px]:tracking-[0.04em]',
                     active ? 'bg-red text-white' : 'text-bone/60 hover:text-bone hover:bg-white/5',
                   )}
                 >
@@ -204,7 +204,7 @@ export function PosShell({ children }: { children: ReactNode }) {
                 href={manageTabs[0].href}
                 aria-current={inManage ? 'page' : undefined}
                 className={cn(
-                  'whitespace-nowrap rounded-md px-2.5 py-2 text-[12px] font-bold uppercase tracking-normal transition-colors duration-150 min-[1800px]:px-3.5 min-[1800px]:text-[13px] min-[1800px]:tracking-[0.04em]',
+                  'whitespace-nowrap rounded-md px-2.5 py-2 text-[12px] font-bold uppercase tracking-normal transition-colors duration-150 2xl:px-2 min-[1800px]:px-3 min-[1800px]:text-[13px] min-[1800px]:tracking-[0.04em]',
                   inManage ? 'bg-red text-white' : 'text-bone/60 hover:text-bone hover:bg-white/5',
                 )}
               >

@@ -3,6 +3,8 @@
 import { useCounterSale } from '@/lib/data/hooks';
 import { tenderLabel, type CounterSaleDetail } from '@/lib/data/types';
 import { formatDateTime } from '@/lib/dates';
+import { can } from '@/lib/permissions.config';
+import { useAllShopsViewOnly } from '@/lib/stores/shop.store';
 import {
   Chip,
   CostText,
@@ -13,6 +15,8 @@ import {
   pounds,
   useShowCosts,
 } from '@/components/admin/report-bits';
+import { useStaffPermissions, useStaffRole } from '@/components/shared/can';
+import { PrintButton } from '@/components/shared/print-button';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -171,6 +175,37 @@ function SaleBody({ sale }: { sale: CounterSaleDetail }) {
           </>
         ) : null}
       </section>
+
+      <PrintReceipt sale={sale} />
     </div>
+  );
+}
+
+/**
+ * The same paper the till printed, again. It comes out at the shop picked at the top of the dashboard,
+ * and only that shop can print it (the API checks), so with All shops chosen there is nowhere to send it.
+ */
+function PrintReceipt({ sale }: { sale: CounterSaleDetail }) {
+  const role = useStaffRole('employee');
+  const permissions = useStaffPermissions();
+  const allShops = useAllShopsViewOnly((s) => s.on);
+  const refund = sale.kind === 'refund';
+  if (!can(role, refund ? 'returns.manage' : 'pos.operate', permissions)) return null;
+  if (allShops) {
+    return (
+      <p className="text-muted text-sm">
+        To print this receipt, choose {sale.shopName ?? 'its shop'} at the top of the page first.
+      </p>
+    );
+  }
+  return (
+    <PrintButton
+      kind={refund ? 'refund_receipt' : 'sale_receipt'}
+      entityId={sale.id}
+      dedupeKey={`past-receipt-${sale.id}`}
+      repeatable
+      label="Print receipt"
+      className="justify-items-start"
+    />
   );
 }

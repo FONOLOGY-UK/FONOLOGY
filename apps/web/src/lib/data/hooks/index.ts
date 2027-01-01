@@ -214,6 +214,7 @@ export {
 } from './use-shops';
 export {
   useTransactionsPage,
+  usePastSalesPage,
   useRefundsPage,
   useCashEntriesPage,
   useDayClosesPage,

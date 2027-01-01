@@ -152,6 +152,10 @@ printRouter.post('/jobs', requireStaff, async (req, res) => {
   // that paid out).
   const shopId = await writeShop(req, res);
   if (!shopId) return;
+  // Switching by PIN never gives a till the owner's choice of receipt printer at another shop.
+  if (kind.endsWith('_receipt') && req.user.posOnly && shopId !== req.user.shopId) {
+    return res.status(403).json({ error: 'Use a till account for this shop to print here.' });
+  }
 
   const byDedupeKey = () =>
     db

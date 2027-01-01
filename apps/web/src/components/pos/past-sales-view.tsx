@@ -132,18 +132,21 @@ export function PastSalesView() {
         header: '',
         enableSorting: false,
         cell: ({ row }) => (
-          <PrintButton
-            kind={row.original.kind === 'refund' ? 'refund_receipt' : 'sale_receipt'}
-            entityId={row.original.id}
-            dedupeKey={`past-receipt-${row.original.id}`}
-            repeatable
-            label="Print receipt"
-            size="sm"
-          />
+          <div inert={searching}>
+            <PrintButton
+              key={row.original.id}
+              kind={row.original.kind === 'refund' ? 'refund_receipt' : 'sale_receipt'}
+              entityId={row.original.id}
+              dedupeKey={`past-receipt-${row.original.id}`}
+              repeatable
+              label="Print receipt"
+              size="sm"
+            />
+          </div>
         ),
       },
     ],
-    [],
+    [searching],
   );
 
   return (

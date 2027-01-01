@@ -19,11 +19,16 @@ router.get('/past-sales', requireStaff, requirePermission('pos.operate'), async 
   const parsed = pastSalesQuerySchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
   const { limit, offset } = parsed.data;
+  const shopId = readShop(req);
+  // A null scope means all shops in the query. Only a fully signed-in owner can use it.
+  if (!shopId && (req.user?.staffRole !== 'owner' || req.user.posOnly)) {
+    return res.status(403).json({ error: 'Sign in with a shop account to see past sales.' });
+  }
 
   const { data, error } = await attempt(() =>
     pastSales({
       ...parsed.data,
-      shopId: readShop(req),
+      shopId,
       includeRefunds: req.user?.permissions?.includes('returns.manage') ?? false,
     }),
   );

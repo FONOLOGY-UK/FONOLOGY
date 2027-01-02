@@ -9,6 +9,7 @@ import { computeExpectedCash } from './cashDrawer.js';
 import { cardMachineName, cardMachinesDay, storedCardMachines } from './cardMachines.js';
 import { dayReportLines, refundsByMethod, type DayReportLine } from './dayReport.js';
 import { todayReport } from './todayReport.js';
+import { buildJobReceipt } from './jobReceipt.js';
 
 /**
  * Building the frozen payload for a print job.
@@ -73,6 +74,8 @@ export class PrintPayloadError extends Error {}
 export interface SaleReceiptPayload {
   version: 1;
   kind: 'sale_receipt';
+  /** Set on a repair's receipt, which prints with this layout (lib/jobReceipt.ts). Agents ignore it. */
+  document?: 'job';
   reference: string;
   soldAt: string;
   staffName: string | null;
@@ -349,6 +352,7 @@ export const TARGET_FOR_KIND = {
   sale_receipt: 'receipt',
   refund_receipt: 'receipt',
   payout_receipt: 'receipt',
+  job_receipt: 'receipt',
   // Item 7 — a summary off the receipt printer, not the label roll.
   day_report: 'receipt',
   job_label: 'label',
@@ -862,6 +866,7 @@ const SHOP_TABLE_FOR_KIND = {
   sale_receipt: 'sales',
   refund_receipt: 'refunds',
   payout_receipt: 'trade_in_payouts',
+  job_receipt: 'jobs',
   job_label: 'jobs',
 } as const;
 
@@ -922,6 +927,13 @@ export async function buildPrintPayload(
       if (!entityId) throw new PrintPayloadError('A payout id is required for a payout receipt.');
       await assertRecordInShop('payout_receipt', entityId, shopId);
       return buildPayoutReceipt(entityId);
+    case 'job_receipt': {
+      if (!entityId) throw new PrintPayloadError('A job id is required for a job receipt.');
+      await assertRecordInShop('job_receipt', entityId, shopId);
+      const receipt = await buildJobReceipt(entityId);
+      if (!receipt) throw new PrintPayloadError('That job no longer exists.');
+      return receipt;
+    }
     case 'job_label':
       if (!entityId) throw new PrintPayloadError('A job id is required for a job label.');
       await assertRecordInShop('job_label', entityId, shopId);

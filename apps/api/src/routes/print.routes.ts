@@ -1,5 +1,5 @@
 import { attempt, db, rpc, sql } from '../lib/db.js';
-import type { PrintJobStatus, PrintJobs } from '../db/types.js';
+import type { PrintJobKind, PrintJobStatus, PrintJobs } from '../db/types.js';
 import type { Selectable } from 'kysely';
 import { isUuid } from '../lib/uuid.js';
 import { staffNamesFor } from '../lib/staffNames.js';
@@ -105,6 +105,7 @@ const PERMISSION_FOR_KIND = {
   sale_receipt: 'pos.operate',
   refund_receipt: 'returns.manage',
   payout_receipt: 'tradein.manage',
+  job_receipt: 'jobs.manage',
   job_label: 'jobs.manage',
   shelf_label: 'inventory.manage',
   // Item 7. 'sales.today' is what already gates GET /pos/today/report — the
@@ -117,6 +118,17 @@ const PERMISSION_FOR_KIND = {
   // only kind that produces paper nobody asked for.
   test_print: 'settings.manage',
 } as const;
+
+/**
+ * A repair's receipt is stored as a `sale_receipt` so that every installed agent can print it
+ * (lib/jobReceipt.ts). These two turn the kind the screens ask for into the stored one and back, so
+ * the queue names it properly and reprinting it needs the permission printing it did.
+ */
+const storedKind = (kind: keyof typeof PERMISSION_FOR_KIND) =>
+  kind === 'job_receipt' ? 'sale_receipt' : kind;
+const printDocument = sql<string | null>`payload->>'document'`.as('document');
+const askedKind = (row: { kind: PrintJobKind; document: string | null }) =>
+  row.document === 'job' ? 'job_receipt' : row.kind;
 
 /**
  * Enqueue a print job.
@@ -190,7 +202,7 @@ printRouter.post('/jobs', requireStaff, async (req, res) => {
     db
       .insertInto('print_jobs')
       .values({
-        kind,
+        kind: storedKind(kind),
         target,
         payload: JSON.stringify(payload),
         dedupe_key: dedupeKey,
@@ -584,6 +596,7 @@ printRouter.get('/queue', requireStaff, async (req, res) => {
       'created_at',
       'printed_at',
       'requested_by',
+      printDocument,
     ])
     .orderBy('created_at', 'desc')
     .limit(100);
@@ -597,7 +610,7 @@ printRouter.get('/queue', requireStaff, async (req, res) => {
   res.json(
     rows.map((r) => ({
       id: r.id,
-      kind: r.kind,
+      kind: askedKind(r),
       target: r.target,
       status: r.status,
       attempts: r.attempts,
@@ -634,7 +647,7 @@ printRouter.post('/jobs/:id/resolve', requireStaff, async (req, res) => {
   const job = isUuid(jobId)
     ? await db
         .selectFrom('print_jobs')
-        .select(['id', 'status', 'target', 'kind', 'shop_id'])
+        .select(['id', 'status', 'target', 'kind', 'shop_id', printDocument])
         .where('id', '=', jobId)
         .executeTakeFirst()
     : undefined;
@@ -644,7 +657,7 @@ printRouter.post('/jobs/:id/resolve', requireStaff, async (req, res) => {
 
   // An unrecognised kind denies rather than defaults — a new kind added to the
   // enum without a permission entry must fail closed, not print for anyone.
-  const needed = PERMISSION_FOR_KIND[job.kind];
+  const needed = PERMISSION_FOR_KIND[askedKind(job)];
   if (!needed || !req.user?.permissions?.includes(needed)) {
     return res.status(403).json({ error: `Missing permission: ${needed ?? 'unknown print kind'}` });
   }

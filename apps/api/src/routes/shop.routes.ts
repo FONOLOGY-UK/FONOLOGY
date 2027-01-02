@@ -47,6 +47,33 @@ function internationalUkPhone(phone: string | null): string | null {
   return `+44 ${trimmed.slice(1)}`;
 }
 
+/** The email on every receipt at every shop, at the client's request, whatever a shop's own email is. */
+const RECEIPT_EMAIL = 'info@fonology.co.uk';
+
+/**
+ * What a print agent is told instead, so a receipt can be reworded here and not on each till PC.
+ *
+ * The agent ends every sale receipt with "N-day returns with this receipt." when it is given a
+ * returns window. A repair's receipt prints with the same layout (lib/jobReceipt.ts), and that line
+ * would promise returns on a repair. So the agent gets no window, and the promise goes into the small
+ * print, saying what it covers.
+ */
+function paperWording(row: {
+  return_window_days: number | null;
+  receipt_footer_text: string | null;
+}) {
+  const returns =
+    row.return_window_days === null
+      ? null
+      : `Shop items: ${row.return_window_days}-day returns with your receipt.`;
+  return {
+    email: RECEIPT_EMAIL,
+    return_window_days: null,
+    receipt_footer_text:
+      [returns, row.receipt_footer_text?.trim()].filter(Boolean).join(' ') || null,
+  };
+}
+
 shopRouter.get('/', async (req, res) => {
   // The public site speaks for the hub shop (Shop 1). A signed-in member of staff gets the
   // details of the shop they are working in — so a receipt or till screen shows ITS address
@@ -108,6 +135,7 @@ shopRouter.get('/', async (req, res) => {
   };
 
   if (!row) return res.status(503).json({ error: 'Shop details are unavailable.' });
+  if (agentShop) Object.assign(row, paperWording(row));
 
   // Every open shop's public name, address, phone and hours, in the owner's order (hub first), for
   // the footer, the Contact page and Find us. The rest of this response stays the hub's (or the staff member's shop).

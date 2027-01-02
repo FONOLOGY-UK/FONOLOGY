@@ -248,28 +248,36 @@ function SheetBody({ job, onMove }: { job: Job; onMove: (job: Job, target: JobSt
       </div>
 
       <footer className="border-line bg-card sticky bottom-0 grid gap-2 border-t px-5 py-4">
+        <div className="grid items-start gap-2 sm:grid-cols-2">
+          {/* The customer's receipt, at any stage. Each press prints the job as it stands now, so a
+              deposit receipt can be followed by one for the balance. */}
+          <PrintButton
+            kind="job_receipt"
+            entityId={job.id}
+            dedupeKey={`job-receipt-${job.id}`}
+            repeatable
+            label="Print receipt"
+          />
+          {/* Goes to the Brother label printer via the queue. Staff reprint device labels on purpose
+              (one fell off, one came out wrong), so the key is NOT just the job id — that made every
+              press after the first answer "Already sent" forever. `repeatable` gives each press its
+              own key. */}
+          <PrintButton
+            kind="job_label"
+            entityId={job.id}
+            dedupeKey={`job-label-${job.id}`}
+            repeatable
+            label="Print device label"
+          />
+        </div>
         {/*
-          Goes to the Brother label printer via the queue. Staff reprint device
-          labels on purpose (one fell off, one came out wrong), so the key is
-          NOT just the job id — that made every press after the first answer
-          "Already sent" forever. `repeatable` gives each press its own key.
-        */}
-        <PrintButton
-          kind="job_label"
-          entityId={job.id}
-          dedupeKey={`job-label-${job.id}`}
-          repeatable
-          label="Print device label"
-          className="w-full"
-        />
-        {/*
-          Browser fallback. Kept until the agent is proven on the shop's real
+          Browser fallback for the label. Kept until the agent is proven on the shop's real
           hardware (CLAUDE.md). Prints `JobLabel` below via
           the `.print-area` rules.
         */}
         <Button variant="ghost" size="sm" className="w-full" onClick={() => window.print()}>
           <Printer aria-hidden="true" />
-          Print via browser (fallback)
+          Print label via browser (fallback)
         </Button>
       </footer>
 

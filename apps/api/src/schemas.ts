@@ -1495,6 +1495,8 @@ export const printJobKindSchema = z.enum([
   'sale_receipt',
   'refund_receipt',
   'payout_receipt',
+  // A repair's receipt. Stored and sent to the agent as a sale_receipt (lib/jobReceipt.ts).
+  'job_receipt',
   // Change request item 7 — the End Day summary. A receipt-printer job.
   'day_report',
   'job_label',

@@ -24,6 +24,9 @@ import { addressShort, addressPostcode } from '@/lib/data/types';
  *    wrong output, which is the failure mode this shop can least afford.
  *
  * `useShopDetails()` is public and works for everyone.
+ *
+ * The email is the one exception: the client wants this address on every receipt, whatever email a
+ * shop has (the print agents are told the same, apps/api/src/routes/shop.routes.ts).
  */
 export function Receipt({ sale }: { sale: Sale }) {
   const { data: shop } = useShopDetails();
@@ -91,7 +94,7 @@ export function Receipt({ sale }: { sale: Sale }) {
         {returnWindowDays != null ? (
           <>
             <br />
-            {returnWindowDays}-day returns with this receipt.
+            Shop items: {returnWindowDays}-day returns with your receipt.
           </>
         ) : null}
         {/*
@@ -106,12 +109,8 @@ export function Receipt({ sale }: { sale: Sale }) {
             {shop.receiptFooterText}
           </>
         ) : null}
-        {shop?.shopEmail ? (
-          <>
-            <br />
-            {shop.shopEmail}
-          </>
-        ) : null}
+        <br />
+        info@fonology.co.uk
       </p>
     </div>
   );

@@ -23,7 +23,9 @@ import type { RectOp } from './drawOps.js';
  * One symbology across the whole shop. The web app already emits Code 39, the
  * receipt printer is asked for Code 39, and the labels drawn here are Code 39 —
  * so there is one thing to enable on the scanner and one thing that can be
- * wrong.
+ * wrong. The single exception is a receipt reference too long to fit the paper
+ * in Code 39, which the printer draws as Code 128 — see receiptBarcode() in
+ * receipt.ts.
  *
  * The obvious objection is that a product barcode is an EAN-13 and "should" be
  * printed as EAN-13. It does not matter for the job this has to do: a scanner

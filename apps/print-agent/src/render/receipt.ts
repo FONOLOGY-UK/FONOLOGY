@@ -282,41 +282,52 @@ function receiptTenderLabel(tender: string): string {
 }
 
 /**
- * Module width for the barcode the PRINTER draws at the foot of a receipt.
+ * How to ask the printer for a barcode so that it FITS.
  *
- * Derived from paper width rather than fixed, because paper width is itself
- * still an assumption and the failure mode of getting this wrong is a symbol
- * that is truncated or dropped without any error.
+ * Getting this wrong has no error: the ESC/POS manual for these printers says a
+ * symbol wider than the print area is ignored, so the receipt simply comes out
+ * with no barcode on it.
  *
- * The arithmetic, using the verified encoder behaviour (`GS w` = width + 1,
- * so width 2 is 3 dots per module):
+ * The bar widths are the `GS w` table in Xprinter's 80mm programming manual, in
+ * dots at 203 dpi (the encoder sends `GS w` = width + 1):
  *
- *   a 9-character reference in Code 39 is ~176 modules
- *   width 2 -> ~528 dots. Fits an 80mm head (576 dots printable).
- *   width 1 -> ~352 dots. Fits a 58mm head (384 dots printable).
+ *   width 1 -> narrow 2, wide 5    width 2 -> 3 and 8    width 3 -> 4 and 10
  *
- * A reference since 0106 is 17 characters (F01-SAL-061026001), ~304 modules at
- * the same 16 a character: width 2 would be ~912 dots, so long values drop to
- * width 1 (~608 dots at a 3:1 printer ratio, ~494 at 2:1). Whether the
- * POS80GXa's ratio fits it on the roll is UNVERIFIED — the test print settles
- * it, and the reference is always printed as text underneath regardless.
+ * A Code 39 character is 6 narrow bars, 3 wide ones and a narrow gap. A receipt
+ * reference is 17 characters (F01-SAL-061026001), which is 549 dots even at
+ * width 1. 80mm printers print either 576 or 512 dots across depending on the
+ * model and how it is set, so that is too close to call on one and lost on the
+ * other.
  *
- * `barcodeModuleWidth` in settings overrides, for when the device disagrees
- * with the arithmetic.
+ * So: Code 39 like everywhere else in the shop whenever it fits the NARROWER
+ * head, and Code 128 when it does not. Code 128 is 11 narrow units a character
+ * whatever the printer, so the same reference is 444 dots. Product barcodes and
+ * short references are unaffected.
+ *
+ * `barcodeModuleWidth` in settings still overrides the width.
  */
-function receiptBarcodeWidth(cfg: ReceiptConfig, value: string): number {
-  if (cfg.barcodeModuleWidth !== null) return cfg.barcodeModuleWidth;
-  if (cfg.paperWidthMm < 70) return 1;
-  const modules = (value.length + 2) * 16; // + start/stop characters
-  return modules * 3 <= 576 ? 2 : 1;
+const CODE39_BARS: Record<number, { narrow: number; wide: number }> = {
+  1: { narrow: 2, wide: 5 },
+  2: { narrow: 3, wide: 8 },
+  3: { narrow: 4, wide: 10 },
+};
+
+function code39Dots(value: string, width: number): number {
+  const { narrow, wide } = CODE39_BARS[width] ?? CODE39_BARS[1]!;
+  const perCharacter = 7 * narrow + 3 * wide; // the gap to the next one included
+  return (value.length + 2) * perCharacter - narrow; // + start/stop characters
 }
 
-/**
- * The symbology we ask the printer for. Code 39 across the whole shop — see
- * render/barcode.ts for why one symbology rather than the "correct" one per
- * value.
- */
-const BARCODE_SYMBOLOGY = 'code39';
+function receiptBarcode(
+  cfg: ReceiptConfig,
+  value: string,
+): { symbology: 'code39' | 'code128'; width: number } {
+  const printableDots = cfg.paperWidthMm < 70 ? 384 : 512;
+  const widths = cfg.barcodeModuleWidth !== null ? [cfg.barcodeModuleWidth] : [2, 1];
+  const width = widths.find((w) => code39Dots(value, w) <= printableDots);
+  if (width !== undefined) return { symbology: 'code39', width };
+  return { symbology: 'code128', width: cfg.barcodeModuleWidth ?? 1 };
+}
 
 /**
  * Emit a barcode, or nothing.
@@ -340,9 +351,10 @@ function renderReferenceBarcode(
 
   enc.align('center');
   if (encodable) {
-    enc.barcode(value, BARCODE_SYMBOLOGY, {
+    const { symbology, width } = receiptBarcode(cfg, value);
+    enc.barcode(value, symbology, {
       height: 50,
-      width: receiptBarcodeWidth(cfg, value),
+      width,
       // HRI off: we print the reference ourselves on the next line, in the
       // receipt's own font. Letting the printer add it too would print it
       // twice, at a size we do not control.
@@ -363,28 +375,35 @@ function renderReferenceBarcode(
  * the shop is opening, rather than discovered on a receipt nobody can scan.
  */
 export function assertBarcodeSupported(cfg: ReceiptConfig): void {
-  const probe = newEncoder(cfg)
-    .initialize()
-    .newline()
-    .barcode('F01-SAL-061026001', BARCODE_SYMBOLOGY, {
-      height: 50,
-      width: receiptBarcodeWidth(cfg, 'F01-SAL-061026001'),
-      text: false,
-    })
-    .encode();
-
   // A supported symbology emits the GS k command and the payload; an
   // unsupported one emits only the initialise preamble. Comparing against a
   // bare initialise is what tells the two apart, since nothing throws.
   const bare = newEncoder(cfg).initialize().newline().encode();
-  if (probe.length <= bare.length) {
-    throw new Error(
-      `The receipt encoder produced no bytes for a "${BARCODE_SYMBOLOGY}" barcode. ` +
-        `Receipts would print with no scannable reference and no error. ` +
-        `This is a code-level problem, not a settings one.`,
-    );
+  for (const symbology of ['code39', 'code128'] as const) {
+    const probe = newEncoder(cfg)
+      .initialize()
+      .newline()
+      .barcode('F01-SAL-061026001', symbology, { height: 50, width: 1, text: false })
+      .encode();
+    if (probe.length <= bare.length) {
+      throw new Error(
+        `The receipt encoder produced no bytes for a "${symbology}" barcode. ` +
+          `Receipts would print with no scannable reference and no error. ` +
+          `This is a code-level problem, not a settings one.`,
+      );
+    }
   }
 }
+
+/**
+ * The email on every receipt, at every shop.
+ *
+ * Fixed here on the client's instruction (31 Dec 2026), and the one exception to
+ * "shop details come from settings": a shop's own email in Admin -> Shops is not
+ * always the address customers should write to. Changing it means a new agent
+ * build on each till PC.
+ */
+const RECEIPT_EMAIL = 'info@fonology.co.uk';
 
 /**
  * The standing small print, in the one order it should ever appear.
@@ -415,7 +434,7 @@ function renderStandingFooter(
   if (shop.receiptFooterText) {
     for (const line of wrap(sanitiseForPrinter(shop.receiptFooterText), cols)) enc.line(line);
   }
-  if (shop.shopEmail) enc.line(sanitiseForPrinter(shop.shopEmail));
+  enc.line(RECEIPT_EMAIL);
   enc.align('left');
 }
 
@@ -424,16 +443,28 @@ function renderStandingFooter(
  *
  * The POS80 family's manual puts the cutter 12.5mm past the print head. At the
  * default line spacing (1/6 inch, about 4.2mm) two lines left the last line of
- * the receipt under the blade; four clear it, which is also what the encoder's
- * own profiles use for 80mm printers (`cutter.feed: 4`). The `cut` test print
- * confirms it on the device.
+ * the receipt under the blade. Four, the encoder's own figure for 80mm printers,
+ * only just cleared it on shop 2's Q200 (31 Dec 2026: the cut ran along the
+ * bottom of the last line), so five. The `cut` test print confirms it.
  */
-const FEED_BEFORE_CUT = 4;
+const FEED_BEFORE_CUT = 5;
 
 function finish(enc: ReturnType<typeof newEncoder>, cfg: ReceiptConfig): Uint8Array {
   enc.newline(FEED_BEFORE_CUT);
   enc.cut(cfg.cut);
-  return enc.encode();
+  return withoutTrailingFeed(enc.encode());
+}
+
+/**
+ * Drop the line feed the encoder adds after the cut.
+ *
+ * It ends every line with one, the cut included, so each receipt pushed a blank
+ * line out of the printer at the top of the NEXT receipt, on top of the gap that
+ * is always there (the paper between the print head and the blade).
+ */
+function withoutTrailingFeed(bytes: Uint8Array): Uint8Array {
+  const end = bytes.length;
+  return bytes[end - 2] === 0x0a && bytes[end - 1] === 0x0d ? bytes.slice(0, end - 2) : bytes;
 }
 
 /* ==========================================================================
@@ -938,6 +969,9 @@ function testHeader(
   enc.line(twoColumn('Printed', formatWhen(issuedAt), cols));
 }
 
+/** Shaped like a real receipt reference, but for a shop that does not exist. */
+const SAMPLE_REFERENCE = 'F00-SAL-010126001';
+
 /**
  * The five diagnostics, each designed so a PHOTOGRAPH settles one question.
  *
@@ -1095,8 +1129,21 @@ export function renderTestPrint(
       enc.line('Finds nothing, or the wrong product,');
       enc.line('or will not scan at all = FAIL.');
       enc.newline();
-      enc.line('Photograph the barcode and tell us');
-      enc.line('which of those happened.');
+      rule(enc, cols);
+      // A product barcode is short. The reference on a real receipt is the
+      // longest thing this printer is asked for, so it gets its own check.
+      enc.newline();
+      enc.line('Now scan this longer one. It is the');
+      enc.line('size used on real receipts.');
+      enc.newline();
+      renderReferenceBarcode(enc, SAMPLE_REFERENCE, cfg);
+      enc.newline();
+      enc.line('The scanner must type the code printed');
+      enc.line('under it. It is only a sample, so the');
+      enc.line('till will not find a sale for it.');
+      enc.newline();
+      enc.line('Photograph both barcodes and tell us');
+      enc.line('what happened with each.');
       break;
     }
 

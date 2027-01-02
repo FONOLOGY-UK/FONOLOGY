@@ -18,6 +18,7 @@ export const printJobKindSchema = z.enum([
   'sale_receipt',
   'refund_receipt',
   'payout_receipt',
+  'job_receipt',
   // Change request item 7 — the End Day summary off the receipt printer.
   'day_report',
   'job_label',
@@ -187,6 +188,8 @@ export function printKindLabel(kind: string): string {
       return 'Refund receipt';
     case 'payout_receipt':
       return 'Trade-in receipt';
+    case 'job_receipt':
+      return 'Repair receipt';
     case 'job_label':
       return 'Repair label';
     case 'shelf_label':

@@ -1739,6 +1739,13 @@ function JobPaymentDone({
         </p>
       </div>
       <div className="grid w-full max-w-[260px] gap-2">
+        <PrintButton
+          kind="job_receipt"
+          entityId={result.jobId}
+          dedupeKey={`job-receipt-${result.jobId}`}
+          repeatable
+          label="Print receipt"
+        />
         <Button asChild variant="outline">
           <Link href="/pos/jobs">Back to jobs</Link>
         </Button>

@@ -116,12 +116,14 @@ const receiptConfigSchema = z
      */
     codepageCandidates: z.array(z.string().min(1)).default(['cp437', 'cp852']),
     /**
-     * Characters per line in the printer's Font A. 80mm paper is 42 columns on
-     * an Epson TM-series at 12x24; clones vary, and a wrong value produces
-     * wrapped or truncated lines rather than an error. Configurable for that
-     * reason.
+     * Characters per line in the printer's Font A (12 dots wide). An 80mm head
+     * prints 576 dots, which is 48. Shop 2's Q200 was measured from its test
+     * prints (31 Dec 2026): it centred a barcode on 576 dots while text laid out
+     * for 42 columns left the right of the paper empty. A printer switched to
+     * 42-column mode wraps every full line instead - test print 1 shows that at
+     * once, and `columns` in the shop's printer_config sets it back.
      */
-    columns: z.number().int().min(20).max(64).default(42),
+    columns: z.number().int().min(20).max(64).default(48),
     /**
      * Module width of the barcode printed at the foot of a receipt.
      * =====================================================================
@@ -132,12 +134,10 @@ const receiptConfigSchema = z
      * "Width must be between 1 and 3" at 4, and it emits `GS w (width + 1)`,
      * i.e. width 2 means 3 dots per module.
      *
-     * Why it matters: "FNL-10251" in Code 39 is about 176 modules. At width 2
-     * that is ~528 dots, which fits the 576-dot printable area of a true 80mm
-     * head — but NOT the 384 dots of a 58mm one, where the symbol would be
-     * truncated or dropped silently. Since paper width is itself still an
-     * assumption, this is derived from it at render time rather than fixed
-     * here; see receiptBarcodeWidth().
+     * Why it matters: a symbol wider than the print area is dropped by the
+     * printer with no error. Width is derived from the paper width and the
+     * value's length at render time rather than fixed here; see
+     * receiptBarcode() in render/receipt.ts.
      *
      * Null means "derive it". A number overrides, for the case where the
      * device turns out to disagree with the arithmetic.

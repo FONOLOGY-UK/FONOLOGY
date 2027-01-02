@@ -1,6 +1,7 @@
 import { attempt, db, rpc, sql } from '../lib/db.js';
 import type { PrintJobKind, PrintJobStatus, PrintJobs } from '../db/types.js';
 import type { Selectable } from 'kysely';
+import type { Request } from 'express';
 import { isUuid } from '../lib/uuid.js';
 import { staffNamesFor } from '../lib/staffNames.js';
 import { createRouter } from '../lib/router.js';
@@ -129,6 +130,11 @@ const storedKind = (kind: keyof typeof PERMISSION_FOR_KIND) =>
 const printDocument = sql<string | null>`payload->>'document'`.as('document');
 const askedKind = (row: { kind: PrintJobKind; document: string | null }) =>
   row.document === 'job' ? 'job_receipt' : row.kind;
+
+// A missing shop would otherwise give a PIN session the all-shops queue, including reprints.
+function hasQueueScope(req: Request): boolean {
+  return readShop(req) !== null || (req.user?.staffRole === 'owner' && !req.user.posOnly);
+}
 
 /**
  * Enqueue a print job.
@@ -578,6 +584,9 @@ printRouter.get('/status', requireStaff, async (req, res) => {
  * stuck on a skeleton when it was broken.
  */
 printRouter.get('/queue', requireStaff, async (req, res) => {
+  if (!hasQueueScope(req)) {
+    return res.status(403).json({ error: 'Sign in with a shop account to see the print queue.' });
+  }
   const status = typeof req.query.status === 'string' ? req.query.status : null;
   const attention = req.query.attention === 'true';
 
@@ -640,6 +649,9 @@ printRouter.get('/queue', requireStaff, async (req, res) => {
  * one, one endpoint along. `kind` is selected purely so this check can be made.
  */
 printRouter.post('/jobs/:id/resolve', requireStaff, async (req, res) => {
+  if (!hasQueueScope(req)) {
+    return res.status(403).json({ error: 'Sign in with a shop account to resolve a print job.' });
+  }
   const parsed = printResolveBodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'outcome is required.' });
 

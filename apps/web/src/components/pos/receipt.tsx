@@ -94,7 +94,7 @@ export function Receipt({ sale }: { sale: Sale }) {
         {returnWindowDays != null ? (
           <>
             <br />
-            {returnWindowDays}-day returns with this receipt.
+            Shop items: {returnWindowDays}-day returns with your receipt.
           </>
         ) : null}
         {/*

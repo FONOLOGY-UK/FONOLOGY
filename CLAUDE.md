@@ -416,8 +416,8 @@ A blank name means that printer isn't set up: its jobs fail after three tries an
 so a shop can run with only its label printer. **Create a shop's token with that shop selected at the top** — a new
 token demotes the others in the shop it is created for. The Brother driver ignores any label length a program asks
 for, so each label PC needs "Continuous Tape Format" forms named `Fonology …` saved in the driver (Printing
-Preferences → Advanced); the agent takes the shortest one the label fits. Template labels (Admin → Labels) print through the agent too: **Print label** saves the template and queues a `shelf_label` job with the template's id, the server adds the template's `lines`, and the agent draws them centred with the price line large (`renderTemplateLabel`), sized for the 60mm format. An agent older than that prints the same template as an ordinary shelf label. `GET /shop` called with an agent's token returns that agent's own shop's name, address and phone (`agentShopId`), so each shop's papers carry its own details; everyone else gets the hub's. Shop 2 (F02) has a Brother QL-700 (its Editor
-Lite lamp must be off, or Windows sees a USB drive instead of a printer) and its receipt printer is still to come.
+Preferences → Advanced); the agent takes the shortest one the label fits. Template labels (Admin → Labels) print through the agent too: **Print label** saves the template and queues a `shelf_label` job with the template's id, the server adds the template's `lines`, and the agent draws them centred with the price line large (`renderTemplateLabel`), sized for the 60mm format. An agent older than that prints the same template as an ordinary shelf label. `GET /shop` called with an agent's token returns that agent's own shop's name, address and phone (`agentShopId`), so each shop's papers carry its own details (except the email: since agent 0.2.3 every receipt prints `info@fonology.co.uk`, fixed in `receipt.ts` at the client's request); everyone else gets the hub's. Shop 2 (F02) has a Brother QL-700 (its Editor
+Lite lamp must be off, or Windows sees a USB drive instead of a printer) and a Q200 receipt printer (80mm, USB + LAN, ESC/POS; no brand on it, most likely an Xprinter), set up in Windows as `Fonology Receipt` with the Generic / Text Only driver like shop 1. A receipt's barcode is Code 39 when that fits a 512-dot head and Code 128 when it does not (`receiptBarcode`, agent 0.2.1): these printers silently drop a barcode wider than the paper, and a 17-character reference is 549 dots in Code 39 but 444 in Code 128.
 
 Delivery is **at-most-once**: an on-disk marker is written before the first byte and cleared after the ack. Marker
 absent → safe to requeue; marker present → a receipt becomes `unconfirmed` and is never auto-reprinted (a duplicate
@@ -429,9 +429,9 @@ by hand — the till has "Send to machine" / "Card approved" / "Declined"; recon
 machine's settlement report. There is no cash drawer.
 
 **Unverified until someone tests with the real printers** (Brother QL-600 label, eposnow POS80GXa receipt, 80mm):
-the `£` codepage (cp437 `0x9C`), cutter behaviour, column count (42 assumed), feed-before-cut, label origin and roll
-size (62mm continuous assumed), long barcode width (Code 39 at 17 characters — the barcode test print uses a product's
-shorter barcode, so also print a real sale receipt and scan its reference), and cp852 on this clone. Names: labels are
+the `£` codepage (cp437 `0x9C`), cutter behaviour, column count (48 since agent 0.2.2; a printer set to 42-column mode wraps, so run test print 1 at shop 1 after updating it), feed-before-cut, label origin and roll
+size (62mm continuous assumed), the long receipt barcode (test print 4 has one the size of a real reference; also scan a
+real sale receipt), and cp852 on this clone. The Q200 at shop 2 printed tests 1-4 on 31 Dec 2026: 48 columns (576 dots), `£`, cp852 accents and both barcodes came out; still to confirm are the scans and the 0.2.2 cut spacing. Names: labels are
 drawn by Windows and print every script; receipts print European accents by switching to cp852, while Chinese,
 Arabic and Urdu print as `?` on receipts only. Use the admin **Printers** page test prints and photograph them. Use the 80mm THM80 roll in the receipt printer — the
 57mm card-machine roll fits but prints squashed.

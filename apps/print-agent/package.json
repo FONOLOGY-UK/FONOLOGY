@@ -1,7 +1,7 @@
 {
   "name": "@fonology/print-agent",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.3",
   "description": "Fonology — in-shop print agent. Runs on the till PC, pulls print jobs from the API and drives the receipt and label printers. Nothing ever connects inbound to the shop.",
   "type": "module",
   "engines": {

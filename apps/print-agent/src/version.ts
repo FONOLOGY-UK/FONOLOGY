@@ -8,4 +8,4 @@
  *
  * Keep it in step with package.json by hand — there is exactly one of these.
  */
-export const AGENT_VERSION = '0.2.0';
+export const AGENT_VERSION = '0.2.3';
